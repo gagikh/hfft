@@ -1,0 +1,178 @@
+% Only works whose bibliographic data the author of this draft is confident about.
+% TODO(Gagik): check pages / DOIs against the publishers before submission; entries marked TODO
+% were written from memory and must be checked before they are cited.
+
+@article{cooley1965,
+  author  = {James W. Cooley and John W. Tukey},
+  title   = {An Algorithm for the Machine Calculation of Complex {F}ourier Series},
+  journal = {Mathematics of Computation},
+  volume  = {19},
+  number  = {90},
+  pages   = {297--301},
+  year    = {1965}
+}
+
+@article{bailey1990,
+  author  = {David H. Bailey},
+  title   = {{FFTs} in External or Hierarchical Memory},
+  journal = {The Journal of Supercomputing},
+  volume  = {4},
+  number  = {1},
+  pages   = {23--35},
+  year    = {1990}
+}
+
+@book{vanloan1992,
+  author    = {Charles Van Loan},
+  title     = {Computational Frameworks for the Fast {F}ourier Transform},
+  publisher = {SIAM},
+  year      = {1992}
+}
+
+@article{frigo2005,
+  author  = {Matteo Frigo and Steven G. Johnson},
+  title   = {The Design and Implementation of {FFTW3}},
+  journal = {Proceedings of the IEEE},
+  volume  = {93},
+  number  = {2},
+  pages   = {216--231},
+  year    = {2005}
+}
+
+% DOIs, authors and pages below checked against Crossref on 2026-12-02
+@inproceedings{sorna2018,
+  author    = {Anumeena Sorna and Xiaohe Cheng and Eduardo D'Azevedo and Kwai Wong and Stanimire Tomov},
+  title     = {Optimizing the Fast {F}ourier Transform Using Mixed Precision on Tensor Core Hardware},
+  booktitle = {IEEE 25th International Conference on High Performance Computing Workshops (HiPCW)},
+  pages     = {3--7},
+  year      = {2018},
+  doi       = {10.1109/HiPCW.2018.8634417}
+}
+
+@inproceedings{li2021tcfft,
+  author    = {Binrui Li and Shenggan Cheng and James Lin},
+  title     = {{tcFFT}: A Fast Half-Precision {FFT} Library for {NVIDIA} Tensor Cores},
+  booktitle = {IEEE International Conference on Cluster Computing (CLUSTER)},
+  pages     = {1--11},
+  year      = {2021},
+  doi       = {10.1109/CLUSTER48925.2021.00035}
+}
+
+@inproceedings{durrani2021,
+  author    = {Sultan Durrani and Muhammad Saad Chughtai and Mert Hidayetoglu and Rashid Tahir and Abdul Dakkak and Lawrence Rauchwerger and Fareed Zaffar and Wen-mei Hwu},
+  title     = {Accelerating {F}ourier and Number Theoretic Transforms using Tensor Cores and Warp Shuffles},
+  booktitle = {30th International Conference on Parallel Architectures and Compilation Techniques (PACT)},
+  pages     = {345--355},
+  year      = {2021},
+  doi       = {10.1109/PACT52795.2021.00032}
+}
+
+@inproceedings{fu2024flashfftconv,
+  author    = {Daniel Y. Fu and Hermann Kumbong and Eric Nguyen and Christopher R{\'e}},
+  title     = {{FlashFFTConv}: Efficient Convolutions for Long Sequences with Tensor Cores},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2024},
+  doi       = {10.48550/arXiv.2311.05908}
+}
+
+@inproceedings{pisha2021,
+  author    = {Louis Pisha and Lukasz Ligowski},
+  title     = {Accelerating Non-Power-of-2 Size {F}ourier Transforms with {GPU} Tensor Cores},
+  booktitle = {IEEE International Parallel and Distributed Processing Symposium (IPDPS)},
+  pages     = {507--516},
+  year      = {2021},
+  doi       = {10.1109/IPDPS49936.2021.00059}
+}
+
+@misc{thunderfft2026,
+  author       = {C. W. Kim and Sumin Bae and Sangmin Lee and Jaehwan Lee and J.-W. Kim and Jaejin Lee},
+  title        = {{ThunderFFT}: Accelerating {FFT} with Tensor Cores (artifact)},
+  howpublished = {Zenodo, \url{https://github.com/mcrl/thunderfft}},
+  year         = {2026},
+  doi          = {10.5281/zenodo.24097620}
+}
+
+@inproceedings{han2025flashfftstencil,
+  author    = {Haozhi Han and Kun Li and Wei Cui and Donglin Bai and Yiwei Zhang and Liang Yuan and Yifeng Chen and Yunquan Zhang and Ting Cao and Mao Yang},
+  title     = {{FlashFFTStencil}: Bridging Fast {F}ourier Transforms to Memory-Efficient Stencil Computations on Tensor Core Units},
+  booktitle = {30th ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming (PPoPP)},
+  pages     = {355--368},
+  year      = {2025},
+  doi       = {10.1145/3710848.3710897}
+}
+
+@misc{choquette2022hotchips,
+  author       = {Jack Choquette},
+  title        = {{NVIDIA} {Hopper} {GPU}: Scaling Performance},
+  howpublished = {Hot Chips 34, \url{http://hc34.hotchips.org/assets/program/conference/day1/GPU%20HPC/HC2022.NVIDIA.Choquette.vfinal01.pdf}},
+  year         = {2022}
+}
+
+@article{choquette2023,
+  author  = {Jack Choquette},
+  title   = {{NVIDIA} {Hopper} {H100} {GPU}: Scaling Performance},
+  journal = {IEEE Micro},
+  volume  = {43},
+  number  = {3},
+  pages   = {9--17},
+  year    = {2023},
+  doi     = {10.1109/MM.2023.3256796}
+}
+
+@inproceedings{luhnen2024,
+  author    = {Tim L{\"u}hnen and Tobias Marschner and Sohan Lal},
+  title     = {Benchmarking Thread Block Cluster},
+  booktitle = {IEEE High Performance Extreme Computing Conference (HPEC)},
+  pages     = {1--7},
+  year      = {2024},
+  doi       = {10.1109/HPEC62836.2024.10938416}
+}
+
+@inproceedings{luo2024,
+  author    = {Weile Luo and Ruibo Fan and Zeyu Li and Dayou Du and Qiang Wang and Xiaowen Chu},
+  title     = {Benchmarking and Dissecting the {NVIDIA} {Hopper} {GPU} Architecture},
+  booktitle = {IEEE International Parallel and Distributed Processing Symposium (IPDPS)},
+  pages     = {656--667},
+  year      = {2024},
+  doi       = {10.1109/IPDPS57955.2024.00064}
+}
+
+@inproceedings{zhang2025tc,
+  author    = {Lingqi Zhang and Jiajun Huang and Sheng Di and Satoshi Matsuoka and Mohamed Wahib},
+  title     = {Can Tensor Cores Benefit Memory-Bound Kernels? ({NO}!)},
+  booktitle = {17th Workshop on General Purpose Processing Using GPU (GPGPU)},
+  pages     = {28--34},
+  year      = {2025},
+  doi       = {10.1145/3725798.3725803}
+}
+
+@inproceedings{wu2025turbofft,
+  author    = {Shixun Wu and Yujia Zhai and Jinyang Liu and Jiajun Huang and Zizhe Jian and Huangliang Dai and Sheng Di and Franck Cappello and Zizhong Chen},
+  title     = {{TurboFFT}: Co-Designed High-Performance and Fault-Tolerant Fast {F}ourier Transform on {GPUs}},
+  booktitle = {30th ACM SIGPLAN Symposium on Principles and Practice of Parallel Programming (PPoPP)},
+  pages     = {70--84},
+  year      = {2025},
+  doi       = {10.1145/3710848.3710853}
+}
+
+@misc{cufft,
+  author       = {{NVIDIA}},
+  title        = {{cuFFT} Library},
+  howpublished = {\url{https://docs.nvidia.com/cuda/cufft/}},
+  note         = {CUDA 13.1, accessed 2026-11-29}
+}
+
+@misc{ptx,
+  author       = {{NVIDIA}},
+  title        = {Parallel Thread Execution {ISA}},
+  howpublished = {\url{https://docs.nvidia.com/cuda/parallel-thread-execution/}},
+  note         = {PTX ISA 9.1 (CUDA 13.1); sections on wgmma, cp.async.bulk, mbarrier, setmaxnreg and clusters; accessed 2026-11-29}
+}
+
+@misc{hopperguide,
+  author       = {{NVIDIA}},
+  title        = {{NVIDIA} {H100} Tensor Core {GPU} Architecture},
+  howpublished = {White paper, \url{https://resources.nvidia.com/en-us-tensor-core/gtc22-whitepaper-hopper}},
+  year         = {2022},
+  note         = {Accessed 2026-11-29}
+}

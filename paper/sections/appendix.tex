@@ -1,0 +1,42 @@
+\section{The constant operand $\hat G$}
+\label{app:ghat}
+The $B$ operand of every \wgmma is $\hat G$, the real form of the 16-point DFT matrix, built once per
+thread block (\texttt{build\_b} in \texttt{src/fft\_common.cuh}). With $\theta_{kc} = 2\pi kc/16$,
+\begin{gather*}
+  G_{kc} = W_{16}^{kc} = \cos\theta_{kc} - i\sin\theta_{kc},\\
+  \hat G = \begin{pmatrix} \Re G & \Im G \\ -\Im G & \Re G \end{pmatrix}
+         = \begin{pmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{pmatrix},
+\end{gather*}
+rows $k$ (the inputs: real parts in rows 0--15, imaginary parts in rows 16--31) and columns $c$ (the
+outputs: real parts in columns 0--15, imaginary parts in columns 16--31). Instruction~1 of a tile
+uses the upper half (rows 0--15) as its $16\times32$ $B$, instruction~2 the lower half, so that
+\begin{align*}
+  \Re X_c &= \textstyle\sum_k \Re z_k\cos\theta_{kc} + \Im z_k\sin\theta_{kc},\\
+  \Im X_c &= \textstyle\sum_k -\Re z_k\sin\theta_{kc} + \Im z_k\cos\theta_{kc},
+\end{align*}
+i.e.\ $X_c = \sum_k z_k\,e^{-i\theta_{kc}}$. An entry depends only on $m = kc \bmod 16$
+(Table~\ref{tab:ghat}); it takes the values $0$, $\pm1$, $\pm\cos(3\pi/8)$, $\pm\cos(\pi/4)$ and
+$\pm\cos(\pi/8)$, stored in half as $0.382568$, $0.707031$ and $0.923828$, with a relative
+rounding error of at most $1.4\times10^{-4}$.
+
+\begin{table}[h]
+\centering\small
+\caption{The entries of $\hat G$ as functions of $m = kc \bmod 16$.}
+\label{tab:ghat}
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+$m$ & 0 & 1 & 2 & 3 & 4 & 5 & 6 & 7 \\
+$\cos\theta$ & 1 & .924 & .707 & .383 & 0 & $-$.383 & $-$.707 & $-$.924 \\
+$-\sin\theta$ & 0 & $-$.383 & $-$.707 & $-$.924 & $-$1 & $-$.924 & $-$.707 & $-$.383 \\
+\midrule
+$m$ & 8 & 9 & 10 & 11 & 12 & 13 & 14 & 15 \\
+$\cos\theta$ & $-$1 & $-$.924 & $-$.707 & $-$.383 & 0 & .383 & .707 & .924 \\
+$-\sin\theta$ & 0 & .383 & .707 & .924 & 1 & .924 & .707 & .383 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+$\hat G$ takes $32\times32\times2 = 2$\,KB of shared memory, stored $K$-major with the 128\,B
+swizzle, the layout \wgmma expects for a $B$ operand; instruction $u\in\{0,1\}$ of a tile addresses its
+half through a descriptor at byte offset $32u$ from the start of $\hat G$.

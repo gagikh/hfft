@@ -1,0 +1,92 @@
+\chapter{The repository and the build}
+\label{ch:repo}
+
+\section{Directory map}
+\begin{longtable}{@{}p{4.9cm}p{10.1cm}@{}}
+\toprule
+path & contents \\
+\midrule
+\endhead
+\file{include/fft16k.hpp} & \code{fft16k\_t}: the 16384-point API (\code{forward}, \code{debug},
+  \code{timed}), its phase list and its layouts as host functions (for the tests). \\
+\file{include/fft32k.hpp} & \code{fft32k\_t}: the 32768-point API. \\
+\file{include/fft64k.hpp} & \code{fft64k\_t}: the 65536-point object (owns the scratch buffer),
+  \code{pass1}, \code{pass2}. \\
+\file{include/tensor\_map.hpp} & \code{make\_tensor\_map()}: TMA tensor maps without linking
+  \code{libcuda} (header only). \\
+\file{include/common.hpp}, \file{src/common.cpp} & \code{CUDA\_CHECK}, the device report, the build
+  configuration printout. \\
+\file{include/test\_kernels.hpp}, \file{src/test\_kernels.cu} & random signals, type conversions,
+  \code{sm\_clock\_mhz()}: device helpers for the tests. \\
+\file{include/probe\_*.hpp}, \file{src/probe\_*\_wgmma.cu} & the probes: small kernels that tested
+  one hardware feature each before it was used (MN-major \wgmma, TMA boxes, cluster writes). \\
+\file{src/fft\_common.cuh} & the device code shared by all FFT kernels (Chapter~\ref{ch:common}). \\
+\file{src/fft16k\_wgmma.cu} & the 16384-point kernel and its host code (Chapter~\ref{ch:k16}). \\
+\file{src/fft32k\_wgmma.cu} & the 32768-point kernel (Chapter~\ref{ch:k32}). \\
+\file{src/fft64k\_wgmma.cu} & the 65536-point passes (Chapter~\ref{ch:k64}). \\
+\file{tst/unit\_tests.cpp} & all GPU tests (Qt Test), including the timing and the paper's
+  comparison (Chapter~\ref{ch:testing}). \\
+\file{tst/benchmark.cpp} & the \cufft baseline for all sizes $2^8$--$2^{20}$. \\
+\file{tst/test\_utils.*}, \file{tst/results.*} & timing (\code{time\_calls}), statistics, CSV output. \\
+\file{py/*.py} & the planning models (Chapter~\ref{ch:models}) and their JSON outputs. \\
+\file{viz/} & an interactive HTML explorer of the 4096/16384-point dataflow. \\
+\file{sh/remote\_run.sh}, \file{sh/cluster/} & build on sevan, run on the YSU cluster
+  (Chapter~\ref{ch:testing}). \\
+\file{data/} & measurements: the \cufft baseline CSV, phase logs. \\
+\file{paper/} & the paper, its figure and table generators. \\
+\file{docs/guide/} & this guide. \\
+\bottomrule
+\end{longtable}
+
+\section{Dependencies}
+CUDA 13 (the toolkit: \code{nvcc}, cuFFT, the runtime; the kernels need \code{sm\_90a}), OpenCV
+\code{core} (only for \code{cv::Exception}), Qt\,5 (\code{QtTest}, for the
+tests), CMake. The cluster nodes have no build tools of their own; the binaries are built on sevan
+and copied, and the job script points \code{LD\_LIBRARY\_PATH} at the shared conda environments
+for cuFFT and Qt.
+
+\section{Two libraries}
+The build makes two static libraries:
+\begin{description}
+\item[\code{hfft}] the host code (\file{src/*.cpp}, \file{src/test\_kernels.cu}), compiled with
+  relocatable device code like the rest of the project;
+\item[\code{hfft\_wgmma}] every \file{src/*\_wgmma.cu}, compiled \emph{without} relocatable device
+  code (\code{CUDA\_SEPARABLE\_COMPILATION OFF}), because with \code{-rdc=true} ptxas ignores
+  \code{setmaxnreg}. \code{hfft} links it.
+\end{description}
+New kernel files follow the \file{*\_wgmma.cu} naming and land in \code{hfft\_wgmma} automatically
+(the CMake glob with \code{CONFIGURE\_DEPENDS} re-runs CMake when a file is added).
+
+\section{Build options}
+\begin{tabular}{@{}lp{10cm}@{}}
+\code{CUDA\_ARCH} & the targets, default \code{89} (a development card, where the kernels compile
+  to stubs); for the H100 \code{-DCUDA\_ARCH=90a-real} (\code{sm\_90a}: \wgmma, TMA,
+  \code{setmaxnreg}), or \code{"89;90a-real"} for both. \\
+\code{HFFT\_SETMAXNREG} & ON (default): the register handover; OFF compiles the kernels without it
+  (for experiments; slower, and the register check is skipped). \\
+\code{PRODUCTION\_CODE} & no debug symbols; forces the benchmarked configuration. \\
+\code{USE\_NVTX} & NVTX ranges for Nsight. \\
+\end{tabular}
+
+\section{Device code that compiles everywhere}
+Every kernel body is inside \code{\#if HFFT\_DEVICE\_CODE}, which is 1 only in a device pass for
+\code{sm\_90a} (\code{\_\_CUDA\_ARCH\_FEAT\_SM90\_ALL}). The host pass and other architectures
+compile empty stubs, so the library links on any machine and \code{fft16k\_t::available()} reports
+at run time whether the GPU can run it. The macro \code{HFFT\_NVRTC} strips the host code so that a
+kernel file can be compiled alone with NVRTC and ptxas to check its registers and spills during
+planning, without CMake.
+
+\section{API in one example}
+\begin{lstlisting}
+#include <fft16k.hpp>
+#include <fft64k.hpp>
+// in, out: device buffers of batch x N half2, 16 B aligned
+std::string why;
+if (!HFFT::fft16k_t::available(why)) { /* not an H100 / no sm_90a code: why says which */ }
+HFFT::fft16k_t::forward(in16k, out16k, batch, stream);   // asynchronous
+HFFT::fft32k_t::forward(in32k, out32k, batch, stream);
+const HFFT::fft64k_t plan(1024);                          // owns 1024 x 256 KB of scratch
+plan.forward(in64k, out64k, batch, stream);
+\end{lstlisting}
+All calls are asynchronous on \code{stream}; the first call of each size sets the kernel's shared
+memory limit and checks its register count (once per process).

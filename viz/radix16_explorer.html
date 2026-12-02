@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radix-16 FFT plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical plan shown to a colleague, dense and exact
+   IDEA an atlas plate: three stage maps of the same 4096-point memory, one shared grid
+   PICTURE the three 64x64 memory maps; click a point to see its 16-point DFT row in every stage
+   COLOUR deep sea ground in both themes, sky for data, pink for the selected row, white ink
+   TYPE Hanken Grotesk 300 large titles + Hanken Grotesk text
+   LAYOUT laptop: title strip, three maps in a row with the detail beneath; phone: maps stacked */
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0f2f52;--line:#24496f;--ink:#f4f8fc;--mute:#9fb6cc;--sky:#8fd3ff;--pink:#ff5c8a;--blue:#4a8fd0;--yel:#ffe08a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(32px,4.4vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:600;font-size:22px;line-height:1.2;margin:0 0 10px;letter-spacing:-.01em}
+p{margin:0 0 12px;max-width:70ch}
+.lede{color:var(--mute);font-size:17px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-top:20px}
+.kpi{background:var(--bg);padding:12px 14px}
+.kpi b{display:block;font-weight:300;font-size:clamp(26px,3vw,34px);line-height:1.1;white-space:nowrap}
+.kpi span{color:var(--mute);font-size:14px}
+.maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.map h3{font-size:16px;font-weight:600;margin:0 0 2px}
+.map .sub{color:var(--mute);font-size:14px;margin-bottom:8px;min-height:2.6em}
+.cv{position:relative;width:100%;aspect-ratio:1}
+.cv canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;border:1px solid var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mute);font-size:14px;margin-top:12px}
+.sw{display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:6px;border-radius:2px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 16px}
+.controls label{color:var(--mute);font-size:14px}
+input[type=number]{font:16px "Hanken Grotesk",sans-serif;width:6.5em;padding:9px 10px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:6px;min-height:44px}
+button{font:600 15px "Hanken Grotesk",sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--sky);color:#06213b;border-color:var(--sky)}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
+.detail{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;margin-top:26px}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:16px 18px}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:15px}
+.facts dt{color:var(--mute)}.facts dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fig{position:relative;min-height:320px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:"Hanken Grotesk",sans-serif;font-size:14px;fill:var(--ink);paint-order:stroke;stroke:var(--bg2);stroke-width:4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.us td{color:var(--sky)}
+.scroll{overflow-x:auto}
+code{font-size:14px;background:#06213b;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+ol{padding-left:1.3em;margin:0}ol li{margin-bottom:10px;max-width:75ch}
+.note{color:var(--mute);font-size:14px}
+.alt{background:#0d2c4c}
+.pipe{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:0 0 22px}
+.pipe .st{flex:1 1 170px;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:14px}
+.pipe .st b{display:block;font-size:15px;margin-bottom:4px}
+.pipe .st .bop{color:var(--sky)}
+.pipe .ar{align-self:center;color:var(--mute);font-size:20px}
+.flowhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.cmp td:first-child{white-space:nowrap;color:var(--mute)}
+.rwgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:28px;margin-top:16px}
+.steps{display:flex;flex-wrap:wrap;gap:6px}
+.steps button{min-height:40px;padding:0 12px;font-size:14px}
+.bankfig{position:relative;width:100%;height:600px}
+.bankfig canvas{position:absolute;inset:0;width:100%;height:100%;border:1px solid var(--line)}
+.lt{font-size:14px}.lt td,.lt th{padding:4px 8px}
+@media(max-width:860px){.rwgrid{grid-template-columns:minmax(0,1fr)}}
+.gwrap{height:min(760px,80vh);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#graph{display:block;cursor:pointer}
+#graph text{font-size:13px;stroke:var(--bg);stroke-width:3px}
+@media(max-width:600px){.pipe .ar{display:none}}
+@media(max-width:860px){.detail,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.maps{grid-template-columns:minmax(0,1fr)}.map .sub{min-height:0}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+
+<section class="band"><div class="wrap">
+<h1>Radix&#8209;16 FFT on the H100: first target N = 16384, where cuFFT runs at 47% of copy speed</h1>
+<p class="lede">Measured on the H100, cuFFT is already at memory speed up to 8K points; from 16K it takes two or three passes over DRAM. The plan for 16384 = 4 · 16³: a radix-4 step fused into the load, then three radix-16 stages on wgmma, each A · <b>B</b> with B = the 16-point DFT matrix (the same for every stage). Twiddles are made in registers by angle addition. Sources: <code>tst/benchmark.cpp</code> (cuFFT), <code>py/radix16_model.py</code> (4096), <code>py/dataflow16k.py</code> (16384).</p>
+<div class="kpis" id="kpis"></div>
+</div></section>
+
+<section class="band alt" id="base"><div class="wrap two">
+ <div>
+  <h2>cuFFT on the H100: at memory speed up to 8K, two or three passes from 16K</h2>
+  <p class="note">Batched forward C2C, out of place, batch = 2<sup>27</sup> / N (512 MB in, 512 MB out, every size). GB/s = (input + output bytes) / median time. Device copy of the same bytes: 2,983 GB/s (peak DRAM 3,352 GB/s). Run 2026-11-22 on NVIDIA H100 80GB HBM3.</p>
+  <div class="fig" id="basefig"><svg role="img" aria-label="cuFFT bandwidth by FFT size, half and float, against a device copy"></svg></div>
+ </div>
+ <div>
+  <div class="scroll"><table id="basetab"></table></div>
+  <p class="note" style="margin-top:10px">Kernels per transform: one call captured into a CUDA graph. Error: relative L2 against cuFFT Z2Z (double) of the same input; the f16 floor is about 2.1e-4. Highlighted: the sizes where a one-pass kernel can win.</p>
+ </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Stage graph, N = 16384: radix 4, then three stages of A · B with B = the 16-point DFT matrix</h2>
+<div class="pipe" id="pipe"></div>
+<p class="note" style="margin:-8px 0 18px">N = 4096 is the same without the radix-4 step (16 KB, 4 tiles per stage). For 16384 the four 4096-point FFTs (one per r) share B and the stage code and run as one GEMM of 1024 rows.</p>
+<div class="flowhead">
+ <h2 style="margin:8px 0 0" id="gtitle">Radix-16 FFT flow graph, N = 256 = 16 × 16</h2>
+ <div role="group" aria-label="Graph"><button id="gdif" aria-pressed="true">16 × 16, frequency</button> <button id="gdit" aria-pressed="false">16 × 16, time</button> <button id="gmix" aria-pressed="false">4 × 16, like 16384</button></div>
+</div>
+<p class="note" id="gnote"></p>
+<div class="gwrap" id="gwrap"><svg id="graph" role="img" aria-label="Radix-16 flow graph for 256 points"></svg></div>
+<div class="scroll" style="margin-top:18px"><table class="cmp">
+<thead><tr><th></th><th>Decimation in frequency</th><th>Decimation in time</th></tr></thead>
+<tbody>
+<tr><td>Input order</td><td>natural: TMA loads it as is</td><td>digit-reversed (or read the first stage with stride, which is the same thing)</td></tr>
+<tr><td>Output order</td><td>digit-reversed: fixed in the store</td><td>natural</td></tr>
+<tr><td>First stage</td><td>stride N/16, twiddle after it</td><td>stride 1, no twiddle</td></tr>
+<tr><td>Twiddle sits</td><td>after each dragonfly: on D, the f32 accumulators, before rounding to f16</td><td>before each dragonfly: on A, the f16 inputs, after they were rounded</td></tr>
+<tr><td>Twiddle index</td><td>W<sup>j·c</sup>: row j, output c of the stage that just ran</td><td>W<sup>j·a</sup>: row j, input a of the next stage</td></tr>
+<tr><td>Graph</td><td colspan="2">the same lines, mirrored left to right (transposition); for 16 × 16 even the twiddle on each line between the stages is the same</td></tr>
+</tbody></table></div>
+<p class="note" style="margin-top:10px">Third option for the kernel: self-sorting (Stockham). Every stage goes through shared memory anyway, so each stage can write its outputs already transposed: natural input and natural output, no digit reversal, at no extra cost.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<div class="controls">
+ <label for="pt">Point (memory index 0–4095)</label><input id="pt" type="number" min="0" max="4095" value="1234">
+ <span class="note">or click any cell. Grid cell = memory index 64·row + column.</span>
+</div>
+<div class="maps" id="maps"></div>
+<div class="legend">
+ <span><i class="sw" style="background:var(--pink)"></i>the 16 points of the selected point's DFT row</span>
+ <span><i class="sw" style="background:var(--yel)"></i>selected point</span>
+ <span><i class="sw" style="background:#1d4f7e"></i><i class="sw" style="background:#2b6aa3"></i><i class="sw" style="background:#3c84c4"></i><i class="sw" style="background:#5aa3dc"></i>wgmma tile 0–3 (64 rows each)</span>
+</div>
+
+<div class="detail">
+ <div>
+  <div class="controls" role="group" aria-label="Stage for the detail">
+   <button id="s0" aria-pressed="true">Stage 0</button><button id="s1" aria-pressed="false">Stage 1</button><button id="s2" aria-pressed="false">Stage 2</button>
+  </div>
+  <div class="panel"><dl class="facts" id="facts"></dl></div>
+  <p class="note" style="margin-top:12px">Thread mapping follows the m64nNk16 accumulator layout of <code>wgmma</code> (PTX ISA): row r of a tile lives in warp r/16, lanes 4·(r%8) … +3; lane q holds outputs c = q, q+4, q+8, q+12.</p>
+ </div>
+ <div>
+  <h2>Twiddles of this row, made on the fly</h2>
+  <p class="note">Lane q computes w<sup>jq</sup> and the step w<sup>4j</sup> once, then three angle additions: cos(x+y) = cos x cos y − sin x sin y, sin(x+y) = sin x cos y + cos x sin y.</p>
+  <div class="fig" id="circ"><svg role="img" aria-label="Unit circle with the 16 twiddle factors of the selected row"></svg></div>
+  <p class="note">Filled dot: computed directly by lane q (colour = lane 0–3). Line: its three rotations by w<sup>4j</sup> to outputs q+4, q+8, q+12. Labels are output indices c.</p>
+ </div>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+ <div>
+  <h2>Angle addition in f32 stays 1000× below f16 rounding</h2>
+  <p class="note">Worst error of cos(nα), sin(nα) over α = 2πj/4096, j = 1 … 4095, for the n-th generated value (n = 1 is the directly computed one). Each lane's chain in the kernel is 4 values: 1 direct + 3 rotations.</p>
+  <div class="fig" id="err"><svg role="img" aria-label="Recurrence error against chain length"></svg></div>
+ </div>
+ <div>
+  <h2>B is the 16-point DFT matrix, as 32 × 32 real (G16)</h2>
+  <p class="note">G16[2a+u][2c+v] holds the 2 × 2 real block of w<sub>16</sub><sup>ac</sup>, so D = A·G16 puts Re and Im of each output in adjacent columns (one thread, registers i and i+1). 2 KB of f16 in shared memory, loaded once.</p>
+  <div class="fig" id="g16fig" style="min-height:340px"><svg role="img" aria-label="Heat map of the 32 by 32 real DFT matrix"></svg></div>
+ </div>
+</div></section>
+
+<section class="band alt"><div class="wrap two">
+ <div>
+  <h2>Cost: 6.4× the arithmetic of butterflies, still memory-bound</h2>
+  <div class="scroll"><table id="cost"></table></div>
+  <p class="note" style="margin-top:10px">H100 SXM ridge points: 989 TFLOP/s f16 tensor ÷ 3.35 TB/s ≈ 295 FLOP/B; 67 TFLOP/s f32 ≈ 20 FLOP/B. Traffic counted as 8 B per point (f16 complex in and out, one pass).</p>
+ </div>
+ <div>
+  <h2>Accuracy: about 2× the f16 floor, about 4× better than cuFFT half</h2>
+  <div class="scroll"><table id="acc"></table></div>
+  <p class="note" style="margin-top:10px">Relative L2 error against numpy's double FFT of the same f16 input. Floor = the exact result rounded to f16, the best any f16 output can do. cuFFT half: measured on the H100 (section at the top), against cuFFT Z2Z.</p>
+ </div>
+</div></section>
+
+<section class="band alt" id="rw"><div class="wrap">
+<div class="flowhead">
+ <h2 style="margin:0">Read and write, stage by stage: every step without bank conflicts</h2>
+ <div role="group" aria-label="Size"><button id="rw16k" aria-pressed="true">N = 16384</button> <button id="rw4k" aria-pressed="false">N = 4096</button></div>
+</div>
+<p class="note" id="rwnote"></p>
+<div class="rwgrid">
+ <div>
+  <div class="steps" id="rwsteps" role="group" aria-label="Step"></div>
+  <div class="panel" style="margin-top:14px"><dl class="facts" id="rwfacts"></dl></div>
+  <div id="rwlayout" style="margin-top:14px"></div>
+ </div>
+ <div>
+  <div class="controls" style="margin-bottom:8px">
+   <button id="rwprev" aria-label="Previous phase">◀</button>
+   <input id="rwphase" type="range" min="0" max="15" value="0" aria-label="Phase" style="flex:1;min-width:120px">
+   <button id="rwnext" aria-label="Next phase">▶</button>
+   <span class="note" id="rwphlabel" style="min-width:12em"></span>
+  </div>
+  <div class="bankfig"><canvas id="rwcv" aria-label="Shared-memory buffer, 128 lines by 32 banks"></canvas></div>
+  <div class="legend">
+   <span><i class="sw" style="background:var(--pink)"></i>words touched by this instruction phase</span>
+   <span><i class="sw" style="background:#2b6aa3"></i>touched earlier in the step</span>
+   <span><i class="sw" style="background:var(--yel)"></i>bank conflict (none here)</span>
+  </div>
+ </div>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Decided, and still open before writing CUDA</h2>
+<ol>
+<li><b>Target: decided.</b> N = 16384 first (cuFFT: 2 kernels, 47% of copy), then 32768 (2 kernels, 42%), then 65536 = 16<sup>4</sup> (34%; 256 KB per signal, a 2-CTA cluster with distributed shared memory). 4096 and below: cuFFT is at memory speed; there we can only win on accuracy (1.5e-3 against our 4e-4).</li>
+<li><b>Data exchange between stages: decided</b>, for 4096 and 16384. Planar shared memory, A read by wgmma from shared memory, each stage writes the layout the next one reads, natural order in and out, no bank conflicts in any step. Radix 4 is fused into the planarize pass, on CUDA cores (adds, ±i, one twiddle).</li>
+<li><b>Pipeline for 16384.</b> 1 producer warpgroup (TMA), 2 consumer warpgroups sharing one signal (128 registers of D per thread, setmaxnreg 40 / 232); shared memory: work buffer 64 KB + input ring 2 × 64 KB + B 4 KB = 196 KB of 227. Per signal and SM: DRAM about 10,000 cycles, shared memory about 5,750, tensor cores about 1,500: memory-bound, as intended.</li>
+<li><b>Store wait.</b> The next signal is planarized into the work buffer only after the TMA store has read it (64 KB, at least about 500 cycles): about 5% idle. A separate output buffer does not fit beside a 2-slot ring; measure first.</li>
+<li><b>To confirm when coding.</b> The MN-major descriptor fields (LBO / SBO) against CUTLASS; the 5-dimensional TMA boxes against the driver's rules.</li>
+<li><b>Twiddle registers</b> (radix 4: W<sub>16384</sub><sup>n′r</sup>; stage 0: W<sub>256</sub><sup>n₁K₀</sup>; stage 1: W<sub>4096</sub><sup>n₀(K₀+16K₁)</sup>): starting values per thread once per CTA, the rest by angle addition in f32.</li>
+<li><b>Precision mode</b> (optional): hi + lo f16 splitting removes the rounding between stages, at about twice the tensor work, still under the ridge.</li>
+</ol>
+</div></section>
+
+<script>
+{
+const D = {"counts":{"N":4096,"stages":3,"tc_flops_per_point":384.0,"butterfly_flops_per_point":60.0,"tc_flop_per_byte":48.0,"h100_ridge_tc":295.2238805970149,"h100_ridge_fp32":20.0,"rows_per_stage":256,"wgmma_tiles_per_stage":4,"g16_bytes":2048},"errors":{"N256_fwd":{"exact_algebra":2.977121648396993e-15,"f16_recurrence":0.00030287014118511536,"f16_direct_twiddles":0.00030287014118511536,"f16_output_rounding_floor":0.00020761541421416072},"N256_inv":{"exact_algebra":3.1529426867062697e-15,"f16_recurrence":0.00034984478407414847,"f16_direct_twiddles":0.0003493358877086886,"f16_output_rounding_floor":0.00022157977904196005},"N4096_fwd":{"exact_algebra":4.282041504711094e-15,"f16_recurrence":0.00040463968941682597,"f16_direct_twiddles":0.00040464046421807414,"f16_output_rounding_floor":0.00020728250237268627},"N4096_inv":{"exact_algebra":4.277287972697433e-15,"f16_recurrence":0.00039718517013951124,"f16_direct_twiddles":0.00039679822227298026,"f16_output_rounding_floor":0.00020845776334007057}},"recurrence":{"rotation_f32":[2.979808289005348e-08,1.1611077416207038e-07,1.5024784949524417e-07,2.0403954004155622e-07,2.587597821568366e-07,3.2661645166243147e-07,3.7980664291392685e-07,3.558879395279546e-07,4.429803540650923e-07,5.043369988300128e-07,5.539110866092933e-07,5.678857593061082e-07,6.380299843594672e-07,6.960101046494388e-07,7.348414738372888e-07,7.383416000816823e-07,7.551232213687253e-07,8.35116762021304e-07,8.51335291485178e-07,8.789666465780499e-07,9.115692363587113e-07,9.99952151858885e-07,1.01046777090108e-06,1.0236305018063163e-06,1.0628184646810368e-06,1.1449351379755335e-06,1.1673880545570725e-06,1.1681326441692619e-06,1.2064987207072164e-06,1.2296999682970267e-06,1.328453587912115e-06,1.388091340648323e-06,1.4826041290216807e-06,1.4759994281521305e-06,1.5694329317250677e-06,1.482865979673953e-06,1.6139002482207232e-06,1.4613328367385492e-06,1.7814944811567202e-06,1.676180200305133e-06,1.759227079900505e-06,1.7947842069210296e-06,1.6858003211162043e-06,1.9165804839849088e-06,1.7269405078179645e-06,1.943274023030739e-06,1.8822756736036617e-06,1.989835292648401e-06,1.9750050330724633e-06,1.992946452367139e-06,2.091964050099371e-06,2.1220835011992456e-06,2.1241483464384814e-06,2.1650128614741915e-06,2.2482759287206777e-06,2.301835786977513e-06,2.3349662861826825e-06,2.360287206515377e-06,2.3414748481220826e-06,2.4473893512344524e-06,2.5655963426518547e-06,2.586732518516932e-06,2.58371296013582e-06,2.7556293448194324e-06,2.6423415652732096e-06,2.6907466981196393e-06,2.875621955500396e-06,2.7716235043717674e-06,2.793168132231294e-06,2.9249983189011397e-06,2.7819948451579535e-06,3.016944486095019e-06,3.074480058096185e-06,2.936569948430723e-06,3.164074998451838e-06,3.0002911921289677e-06,3.2584749814490443e-06,3.221749363568893e-06,3.1667797674717058e-06,3.28037142163784e-06,3.296231608440614e-06,3.5163281932593105e-06,3.182725432870903e-06,3.4520320449510367e-06,3.427423516944028e-06,3.4196553027054932e-06,3.6976281178324744e-06,3.5270236891093987e-06,3.6098329761480308e-06,3.624598525514555e-06,3.49957242806731e-06,3.946087781564467e-06,3.574035404740883e-06,3.915411278310188e-06,3.937114105428963e-06,3.6276337866958386e-06,4.254720516960742e-06,3.8696971507434785e-06,4.200236871032548e-06,4.075113644558259e-06,3.9035784403784746e-06,4.495784053815122e-06,3.936128909420855e-06,4.407263723915644e-06,4.287875826680665e-06,4.160175808620714e-06,4.718945484621928e-06,4.0767951022813165e-06,4.682693450275277e-06,4.529489279009313e-06,4.163828860037633e-06,4.942807129440507e-06,4.2854015754600905e-06,4.929071101278382e-06,4.697410319498552e-06,4.449300359921082e-06,5.214653428939342e-06,4.406377118362781e-06,5.192847203738804e-06,5.020032415481435e-06,4.7558229758770665e-06,5.461581445771746e-06,4.876224275196517e-06,5.3962886067404625e-06,5.162754703247341e-06,5.042189775483763e-06,5.639654972126873e-06,4.799668761767961e-06,5.576029976417374e-06,5.27120194232511e-06,5.1698822451928805e-06,5.793651874592964e-06,5.025406304093316e-06,5.734195286877242e-06,5.434920145819255e-06,5.373662353647113e-06,5.997601689324006e-06,5.272270818368341e-06,5.9577409942113135e-06,5.598107319648715e-06,5.6072212415436695e-06,6.116510107194786e-06,5.5876432712778645e-06,6.09076456725699e-06,5.722536492960839e-06,5.8480154870865775e-06,6.22373375173675e-06,5.767035623605032e-06,6.271081300024406e-06,5.838944619585007e-06,6.117174386255364e-06,6.422309425567485e-06,5.9183697418419e-06,6.513127092988569e-06,6.08013760153292e-06,6.259453958157302e-06,6.636480272013967e-06,6.219931094619824e-06,6.767698708609604e-06,6.260227691720632e-06,6.406665064573325e-06,6.850257172903718e-06,6.5137327015518665e-06,6.951892622508726e-06,6.63189994232205e-06,6.4104522079500015e-06,7.018154741481042e-06,6.838848573414991e-06,7.157857616846286e-06,6.41540258561335e-06,6.962161979665038e-06,7.244147542842527e-06,6.878213412497836e-06,7.474118387806872e-06,6.813857966081471e-06,7.036756642930797e-06,7.453987624292391e-06,7.075458225536124e-06,7.777096484584689e-06,7.106750059104883e-06,7.30340434340615e-06,7.723172249687882e-06,7.212059830563611e-06,7.999469310987495e-06,7.665981265850275e-06,7.569421107467278e-06,7.919458814384384e-06,7.70786512603247e-06,8.24951787692374e-06,7.735903232219954e-06,7.869909002145015e-06,8.12023953063179e-06,8.034269499024305e-06,8.572846653259747e-06,7.685170776539074e-06,8.217636519647353e-06,8.314660611172253e-06,7.641515082812411e-06,8.743906706742965e-06,7.755075262294575e-06,8.396886367612044e-06,8.463369103192675e-06,7.5649318451720404e-06,8.951588168215618e-06,8.153243225048068e-06,8.5626294864527e-06,8.685456031776173e-06,8.101853316691554e-06,9.143709160552849e-06,8.917029454325043e-06,8.880017135837193e-06,8.831230875333551e-06,9.033166321475994e-06,9.38478341216964e-06,8.642760551014206e-06,9.123676614264387e-06,9.009272744775476e-06,9.092991045511756e-06,9.67734698301137e-06,8.623448238376241e-06,9.40564465196081e-06,9.149069214509087e-06,8.777452689345822e-06,9.902493973951154e-06,8.388464501241089e-06,9.679096638293139e-06,9.730306167965441e-06,9.016104579290252e-06,1.0088238386829484e-05,9.734934207968754e-06,9.896803679132482e-06,9.711391265210256e-06,9.537649404520177e-06,1.035005027594238e-05,1.0078334616359097e-05,1.0121150872399731e-05,9.668621406833111e-06,1.0257511960765076e-05,1.0473765071170038e-05,9.35889549014135e-06,1.0380179605140594e-05,9.877185675050137e-06,9.726422202760432e-06,1.0779992192941346e-05,9.645863107865527e-06,1.0635653000523604e-05,1.0248592045611349e-05,9.61134010425864e-06,1.0991768163576277e-05,9.982327439012062e-06,1.0875251168218636e-05,1.0869896338805418e-05,9.789928377634816e-06,1.1188373504833482e-05,1.0897618269417597e-05,1.1080240632899141e-05],"rotation_f16":[0.00024372796732252677,0.0008985151910165246,0.0012468786145164446,0.0016857066079053462,0.0022175207789696845,0.002402151459653834,0.003020809204561936,0.003230868803795861,0.003614215401290255,0.003899977930745091,0.004207431303795972,0.00458798711947872,0.004728565038160104,0.005064133618364441,0.005615734418333407,0.005768253295442061,0.006202588929755198,0.005963258957264683,0.007469637592660505,0.006490232985085886,0.008011330112115855,0.0072656904210672835,0.008572337859518497,0.008157717655679964,0.009402057008074394,0.008745951263720575,0.009584303881636669,0.009702581694231993,0.00988327754578755,0.010423025084273507,0.010301043859697434,0.010604372316984079,0.010970564279408679,0.010731668345747236,0.01145476828827352,0.011741388592246715,0.012234964632091755,0.012295239479407583,0.013160022253122877,0.013025698804490449,0.013286958800483917,0.013658819594052907,0.013696757378363171,0.013952956505648456,0.014441474979950346,0.014653746918200206,0.014786614593464087,0.015752166022919765,0.01503845347709832,0.01677135534822083,0.016905987766127728,0.01748194196921247,0.01678539262959977,0.01731538221284451,0.017581674072960296,0.017879306303796305,0.019015035367951294,0.0180487074989073,0.019374490690426974,0.018335825317224552,0.020365197208621733,0.02064416929459112,0.020279435720618993,0.02111284345457526,0.020209024505217166,0.021384452653886332,0.021960600255499285,0.021808183355810695,0.02238792549372637,0.021896273156733037,0.023555488898221053,0.022960923159481617,0.023636330112117188,0.023162904349755375,0.024138281771677428,0.024145476166112845,0.02462281276206646,0.025290800546818537,0.024206216732985328,0.02644110761106233,0.02537452698699777,0.02610305146159342,0.026797006031168774,0.026402033491571025,0.028947573649957814,0.026875019564014696,0.02825149518032888,0.027483937655592844,0.028003148942106648,0.02930158119042403,0.027758849607007918,0.029193976421025503,0.027775121893208965,0.02980856357564035,0.030126608410540157,0.031001268077432954,0.031445811579118674,0.032073682655703484,0.03099665775625643,0.03197073379155346,0.03073780077024435,0.03321052859283724,0.03151471173943898,0.03423769893367574,0.032627883980581085,0.03326607131408832,0.03442835645775792,0.03240182233446087,0.03621977226946013,0.0330710658721842,0.03693099071495945,0.03533510065698542,0.03540446229050581,0.036319938056210144,0.0336615424323537,0.03842267234643372,0.036466185114013894,0.03806477809492659,0.03626452480215414,0.037639095677242156,0.03857524498997966,0.038515943924918555,0.04031048794733355,0.03874031206603423,0.03935042389524293,0.03839958554013734,0.03927448597088978,0.04128172826615717,0.03990265227782505,0.042619864744128565,0.041328902061336645,0.0412760565387828,0.04224021265718353,0.04184148740994409,0.04443747828215974,0.041323927072229316,0.044867009111897685,0.04169265497596808,0.04297327833275253,0.04417776504158755,0.04351549396889588,0.04633465151462804,0.04404061141714899,0.04670909484967563,0.044945876228515536,0.04712654421787177,0.046513884792818566,0.046682477634922726,0.047953031864591586,0.04512302473380836,0.0467465679612441,0.04552135122492762,0.04841770411669076,0.0483598391634841,0.04944991977807951,0.04905280252536187,0.05048636215286187,0.04806826788684304,0.05021995674371743,0.04890942753522953,0.05020250636854144,0.04936354385970099,0.050370829116718,0.05102312333786935,0.05046191846152159,0.05311791161910165,0.050887121362113014,0.05479145296945889,0.05003675235093252,0.05497398457622746,0.05047446971313231,0.05457477981200509,0.05292193290411634,0.052859392926898396,0.05450600309505774,0.05267092373976354,0.05670636191160569,0.05454544619899654,0.05830128032910692,0.05505805362802893,0.05944306499125704,0.05549041594520296,0.059315334727096325,0.055722073933668875,0.05763750806728096,0.05687849355578917,0.05721551130130986,0.06018453576006183,0.05661705350316565,0.0622060937736368,0.056460577863553574,0.06334917157959039,0.0601755683323362,0.06327716129599772,0.05906591002895789,0.0626596191704979,0.05962796282397653,0.062330207151861355,0.06278792389525678,0.06140302252439689,0.06598749227928567,0.059580554660527474,0.06714871412356507,0.06144585931456914,0.06764365060899741,0.062469544974785796,0.06665867618510429,0.06536623623972201,0.0646520431984191,0.06464763390123629,0.06366308308259627,0.066929377241602,0.06621285659725495,0.06959037284957531,0.06650060193041746,0.07091556666889631,0.06674625325604344,0.07105770994877139,0.06836996391807215,0.07020284155479423,0.0685017339941778,0.06787706050080577,0.06915039138084092,0.06567530225453094,0.07210886569045138,0.06923601515389122,0.07379310841195527,0.06976311168636173,0.0743538738861371,0.07108216625771291,0.0741156586517635,0.07023509645886858,0.07505269720862151,0.0708241885756667,0.07546947415381455,0.07345308879223128,0.07634100863373294,0.07600132334298214,0.07668898506548028,0.07724465957428298,0.07748800394531774,0.07758141190423168,0.07873589525365532,0.07622616021646755,0.07945371945567614,0.0740243749764812,0.0796388935976603,0.07610063709985582,0.07928862999816377,0.07755391477527346,0.08042988256420129,0.07457462102015588,0.08152504042088063,0.07426110544803666,0.08096499805288682,0.0732421875],"chebyshev_f32":[2.9798082779031176e-08,1.6820435666531353e-07,3.8866642859680667e-07,6.808766981336589e-07,1.0388040564413004e-06,1.455954208751109e-06,1.8648221015160615e-06,2.3024279922623236e-06,2.769473575137127e-06,3.2130777291583534e-06,3.8401293698253625e-06,4.525162878521449e-06,5.296414058331145e-06,6.124175386146291e-06,6.985863970965234e-06,7.866013365109836e-06,8.756264780918066e-06,9.655357697258005e-06,1.0569119866854493e-05,1.1510456729868501e-05,1.2499340214189303e-05,1.3562796951749334e-05,1.4637854003463069e-05,1.5804610430159016e-05,1.6959430303442602e-05,1.8143772283929493e-05,1.9319114345162092e-05,2.0570852591328403e-05,2.2032474439437344e-05,2.3610380319505353e-05,2.524453189789444e-05,2.6949548987520444e-05,2.8736688119979092e-05,3.06138488990193e-05,3.2585580573396555e-05,3.465308875005846e-05,3.681424234702746e-05,3.906358074490246e-05,4.1392321106115126e-05,4.37883659052396e-05,4.623631065703293e-05,4.871745182732923e-05,5.12097949747492e-05,5.380727230774873e-05,5.648133262825539e-05,5.9200159310268674e-05,6.192867917709233e-05,6.47477808624064e-05,6.76159055410519e-05,7.048826561473209e-05,7.343606368637179e-05,7.640808380637854e-05,7.946912007950058e-05,8.256156830088734e-05,8.574385491821879e-05,8.895202911340938e-05,9.223819203585393e-05,9.553208928492207e-05,9.887954059606407e-05,0.00010232324187553488,0.00010578356742318995,0.00010929700025763545,0.00011289693463334416,0.00011649447885930808,0.00012011688610091831,0.00012378835751891692,0.00012753005487242675,0.0001313601132746367,0.0001351744449498149,0.0001389851708276657,0.0001428014246332987,0.00014662936636711255,0.0001504721959656452,0.0001543301671218522,0.0001582006013551851,0.0001620779021143104,0.00016595356918291948,0.000169816213187568,0.00017377077958424803,0.00017780014494894747,0.0001818843412686455,0.00018600057128392855,0.00019012322354561295,0.00019422388832568416,0.00019839058233417362,0.0002025893460891881,0.0002067834692703885,0.00021105271606358667,0.00021535492315627458,0.0002196452251973513,0.00022399528114269707,0.00022835487220707051,0.00023279033747303224,0.00023724617262488312,0.00024178346549608154,0.00024634149532432037,0.00025097616862324035,0.0002556216184251836,0.00026032864091529717,0.0002650262946004567,0.00026976033749936956,0.0002745740356918658,0.0002793889730431376,0.0002842434880832023,0.00028917348350909755,0.00029409323608431404,0.0002990338338749732,0.00030402398668438746,0.00030909004479873214,0.00031413680977765424,0.0003191859723061796,0.0003242569226520331,0.0003293667707874315,0.0003345303661831389,0.0003397603182330178,0.0003449478068949796,0.0003501010221454992,0.0003552259748894615,0.0003603265177378745,0.0003654043659876427,0.00037045911821764754,0.00037548827777866833,0.00038048727363348966,0.00038544948176000293,0.0003903662467287239,0.00039534611222424854,0.00040037642458734535,0.000405442563300884,0.0004105279634977199,0.00041561413759205745,0.0004206806973729993,0.0004257053766199004,0.00043078326217493856,0.00043588839849106886,0.0004409930187511124,0.0004460675682277371,0.00045119993597253494,0.0004563570589989352,0.00046150415505802345,0.0004666643496860634,0.00047179949078279826,0.0004769293807564412,0.00048207219524870615,0.0004871849023245223,0.00049228249481581,0.0004973784098692979,0.0005024845522101917,0.000507611318450174,0.0005127080160204356,0.0005177820965909796,0.000522839575663625,0.0005278850564632842,0.0005329217546638509,0.0005379515221423659,0.0005429748720595651,0.0005479910029478896,0.0005529978233055899,0.00055799197662737,0.0005629688655764409,0.0005679226774991664,0.0005728464085184015,0.0005777318892406513,0.0005826294140320321,0.0005875285567534805,0.0005924178006290193,0.0005972845637875479,0.0006021152240911487,0.0006069547495158867,0.0006117875138533235,0.0006165969270206517,0.0006213654608132613,0.0006261342788876634,0.0006308840529099247,0.0006356243957520713,0.0006403342818019353,0.0006450216782631912,0.0006499355994410427,0.0006566617635166416,0.0006633869820550364,0.0006701122310787122,0.0006768384920180504,0.0006835667515755484,0.0006902980017836624,0.0006970332400286772,0.0007037734689928632,0.0007105196966695759,0.0007172729364015584,0.000724034206784685,0.0007308045317969691,0.000737584940686431,0.0007443764679919695,0.000751180153609976,0.0007579970426586646,0.0007648281856287298,0.000771674638287978,0.0007785374616545715,0.0007854177221000569,0.0007923164912513325,0.0007992348460170717,0.0008061738686108155,0.0008131346464868017,0.0008201182724392186,0.0008271258445000651,0.0008341584659565804,0.0008412172454177469,0.0008483032967132598,0.0008554177389645812,0.0008625616965631799,0.0008697362991116897,0.000876942681538373,0.0008841819839883192,0.0008914553518475365,0.0008987639357992405,0.0009061088916944016,0.0009134913807183898,0.0009209125692508646,0.0009283736288930866,0.0009358757365168779,0.0009434200742227672,0.000951007829318784,0.0009586401943771916,0.0009663183671329012,0.0009740435506239153,0.000981816953046999,0.000989639787827734,0.000997513273642947,0.0010054386342956967,0.0010134170988940205,0.0010214499017034973,0.0010295382821632337,0.0010376834849727956,0.001045886759991288,0.0010541493622643339,0.0010624725520668177,0.0010708575947930843,0.001079305761091165,0.0010878183267686303,0.0010963965727770475,0.0011050417852936922,0.0011137552556390595,0.0011225382803072836,0.0011313921609641397,0.0011403182044104065,0.00114931772266047,0.001158392032849398,0.0011675424572560322,0.001176770323356835,0.0011860769636941049,0.0011954637160505044,0.0012049319232982914,0.0012144829334269636,0.0012241180996150902,0.001233719570850722,0.0012432887105340296,0.001252826887226166,0.0012623354745435744],"direct_f32":2.9798082779031176e-08,"f16_rounding":0.00024372796732252677}};
+const N = 4096, R = 16, S = 3;
+const css = getComputedStyle(document.documentElement);
+const col = n => css.getPropertyValue(n).trim();
+const TILE = ['#1d4f7e', '#2b6aa3', '#3c84c4', '#5aa3dc'];
+const stride = s => N / R ** (s + 1);
+// row of point p in stage s: b, j, a; the row's 16 positions; GEMM row index and tile
+function rowOf(p, s) {
+  const st = stride(s), blk = R * st, b = Math.floor(p / blk), off = p % blk, j = off % st, a = Math.floor(off / st);
+  const pos = Array.from({length: R}, (_, k) => b * blk + j + st * k);
+  const row = b * st + j;
+  return {st, b, j, a, pos, row, tile: Math.floor(row / 64), len: blk};
+}
+const fmt = (x, d = 2) => x.toExponential(d).replace('e-', 'e−');
+// key figures (cuFFT measured, our numbers from the models)
+const BASE = {"keys":{"kind":"table","title":"cuFFT batched 1D C2C, forward, out of place","device":"NVIDIA H100 80GB HBM3","compute_capability":"9.0","sms":"132","l2_bytes":"52428800","cuda_runtime":"13010","cuda_driver":"13000","run":"2026-11-22_15-28-42","iterations":"20","peak_dram_gbps":"3352.3","points":"134217728","ref_signals":"64","warm_up_ms":"300","warm_ups":"3"},"rows":[{"type":"c16f","N":"256","batch":"524288","ms_min":"0.35706","ms_median":"0.35850","ms_avg":"0.35841","ms_std":"0.00085","gbps":"2995.1","copy_gbps":"2982.6","kernels":"1","workspace_bytes":"0","rel_error":"8.462e-04","floor":"2.077e-04"},{"type":"c32f","N":"256","batch":"524288","ms_min":"0.71130","ms_median":"0.71232","ms_avg":"0.71239","ms_std":"0.00064","gbps":"3014.8","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"1.275e-07","floor":"2.500e-08"},{"type":"c16f","N":"512","batch":"262144","ms_min":"0.35642","ms_median":"0.35768","ms_avg":"0.35764","ms_std":"0.00088","gbps":"3002.0","copy_gbps":"2982.6","kernels":"1","workspace_bytes":"0","rel_error":"9.292e-04","floor":"2.065e-04"},{"type":"c32f","N":"512","batch":"262144","ms_min":"0.71197","ms_median":"0.71342","ms_avg":"0.71346","ms_std":"0.00093","gbps":"3010.1","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"1.630e-07","floor":"2.519e-08"},{"type":"c16f","N":"1024","batch":"131072","ms_min":"0.35725","ms_median":"0.35834","ms_avg":"0.35842","ms_std":"0.00074","gbps":"2996.5","copy_gbps":"2982.6","kernels":"1","workspace_bytes":"0","rel_error":"1.001e-03","floor":"2.075e-04"},{"type":"c32f","N":"1024","batch":"131072","ms_min":"0.71123","ms_median":"0.71237","ms_avg":"0.71243","ms_std":"0.00076","gbps":"3014.6","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"1.779e-07","floor":"2.554e-08"},{"type":"c16f","N":"2048","batch":"65536","ms_min":"0.37043","ms_median":"0.37195","ms_avg":"0.37188","ms_std":"0.00077","gbps":"2886.8","copy_gbps":"2982.6","kernels":"1","workspace_bytes":"0","rel_error":"1.070e-03","floor":"2.070e-04"},{"type":"c32f","N":"2048","batch":"65536","ms_min":"0.71418","ms_median":"0.71544","ms_avg":"0.71563","ms_std":"0.00085","gbps":"3001.6","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"1.711e-07","floor":"2.531e-08"},{"type":"c16f","N":"4096","batch":"32768","ms_min":"0.36045","ms_median":"0.36218","ms_avg":"0.36202","ms_std":"0.00094","gbps":"2964.7","copy_gbps":"2982.6","kernels":"1","workspace_bytes":"0","rel_error":"1.498e-03","floor":"2.076e-04"},{"type":"c32f","N":"4096","batch":"32768","ms_min":"0.71405","ms_median":"0.71555","ms_avg":"0.71551","ms_std":"0.00084","gbps":"3001.2","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"1.793e-07","floor":"2.537e-08"},{"type":"c16f","N":"8192","batch":"16384","ms_min":"0.39062","ms_median":"0.39341","ms_avg":"0.39291","ms_std":"0.00130","gbps":"2729.3","copy_gbps":"2982.6","kernels":"1","workspace_bytes":"0","rel_error":"1.583e-03","floor":"2.070e-04"},{"type":"c32f","N":"8192","batch":"16384","ms_min":"0.71974","ms_median":"0.72110","ms_avg":"0.72111","ms_std":"0.00089","gbps":"2978.0","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"2.410e-07","floor":"2.526e-08"},{"type":"c16f","N":"16384","batch":"8192","ms_min":"0.76246","ms_median":"0.76459","ms_avg":"0.76459","ms_std":"0.00122","gbps":"1404.3","copy_gbps":"2982.6","kernels":"2","workspace_bytes":"536870912","rel_error":"1.647e-03","floor":"2.078e-04"},{"type":"c32f","N":"16384","batch":"8192","ms_min":"0.78410","ms_median":"0.78970","ms_avg":"0.78945","ms_std":"0.00276","gbps":"2719.4","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"2.151e-07","floor":"2.538e-08"},{"type":"c16f","N":"32768","batch":"4096","ms_min":"0.85920","ms_median":"0.86216","ms_avg":"0.86191","ms_std":"0.00121","gbps":"1245.4","copy_gbps":"2982.6","kernels":"2","workspace_bytes":"536870912","rel_error":"1.698e-03","floor":"2.070e-04"},{"type":"c32f","N":"32768","batch":"4096","ms_min":"1.16406","ms_median":"1.19499","ms_avg":"1.19392","ms_std":"0.01361","gbps":"1797.1","copy_gbps":"3025.4","kernels":"1","workspace_bytes":"0","rel_error":"2.811e-07","floor":"2.528e-08"},{"type":"c16f","N":"65536","batch":"2048","ms_min":"1.06640","ms_median":"1.06789","ms_avg":"1.06776","ms_std":"0.00078","gbps":"1005.5","copy_gbps":"2982.6","kernels":"2","workspace_bytes":"536870912","rel_error":"1.791e-03","floor":"2.077e-04"},{"type":"c32f","N":"65536","batch":"2048","ms_min":"1.52266","ms_median":"1.52848","ms_avg":"1.52849","ms_std":"0.00388","gbps":"1405.0","copy_gbps":"3025.4","kernels":"2","workspace_bytes":"1073741824","rel_error":"2.415e-07","floor":"2.537e-08"},{"type":"c16f","N":"131072","batch":"1024","ms_min":"1.43046","ms_median":"1.43240","ms_avg":"1.43235","ms_std":"0.00107","gbps":"749.6","copy_gbps":"2982.6","kernels":"3","workspace_bytes":"536870912","rel_error":"1.572e-03","floor":"2.070e-04"},{"type":"c32f","N":"131072","batch":"1024","ms_min":"1.50826","ms_median":"1.51291","ms_avg":"1.51307","ms_std":"0.00302","gbps":"1419.4","copy_gbps":"3025.4","kernels":"2","workspace_bytes":"1073741824","rel_error":"2.650e-07","floor":"2.526e-08"},{"type":"c16f","N":"262144","batch":"512","ms_min":"1.28230","ms_median":"1.28342","ms_avg":"1.28366","ms_std":"0.00088","gbps":"836.6","copy_gbps":"2982.6","kernels":"3","workspace_bytes":"536870912","rel_error":"1.374e-03","floor":"2.077e-04"},{"type":"c32f","N":"262144","batch":"512","ms_min":"1.50666","ms_median":"1.50944","ms_avg":"1.50984","ms_std":"0.00184","gbps":"1422.7","copy_gbps":"3025.4","kernels":"2","workspace_bytes":"1073741824","rel_error":"2.810e-07","floor":"2.536e-08"},{"type":"c16f","N":"524288","batch":"256","ms_min":"1.27408","ms_median":"1.27661","ms_avg":"1.27648","ms_std":"0.00105","gbps":"841.1","copy_gbps":"2982.6","kernels":"3","workspace_bytes":"536870912","rel_error":"1.560e-03","floor":"2.070e-04"},{"type":"c32f","N":"524288","batch":"256","ms_min":"1.52669","ms_median":"1.53032","ms_avg":"1.53004","ms_std":"0.00202","gbps":"1403.3","copy_gbps":"3025.4","kernels":"2","workspace_bytes":"1073741824","rel_error":"2.892e-07","floor":"2.527e-08"},{"type":"c16f","N":"1048576","batch":"128","ms_min":"1.19731","ms_median":"1.19954","ms_avg":"1.19940","ms_std":"0.00093","gbps":"895.1","copy_gbps":"2982.6","kernels":"3","workspace_bytes":"536870912","rel_error":"1.862e-03","floor":"2.077e-04"},{"type":"c32f","N":"1048576","batch":"128","ms_min":"1.54272","ms_median":"1.54810","ms_avg":"1.54728","ms_std":"0.00215","gbps":"1387.2","copy_gbps":"3025.4","kernels":"2","workspace_bytes":"1073741824","rel_error":"3.049e-07","floor":"2.536e-08"}]}, F16 = {"design":{"mode":"r","perm0":[6,7,2,3,4,5,8,9,0,1],"perm1":[3,4,5,6,7,8,2,9,0,1],"perm2":[0,3,4,5,6,7,8,9,1,2],"opt0":"stmatrix.trans","opt1":"st.b32","src_in":[5,6,7,8,9,10,11,12,13],"src_out":[11,12,6,7,8,9,10,5,13],"out_dims":[[11,12],[6,7,8,9,10],[5],[13]]},"steps":[{"name":"Load","buffer":"staging","instr":"TMA box (cp.async.bulk.tensor)","note":"global -> shared, interleaved, natural order","wavefronts":512,"ideal":512,"bytes":65536,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[144,16],[128,16],[176,16],[160,16],[208,16],[192,16],[240,16],[224,16]],[[288,16],[304,16],[256,16],[272,16],[352,16],[368,16],[320,16],[336,16]],[[432,16],[416,16],[400,16],[384,16],[496,16],[480,16],[464,16],[448,16]],[[576,16],[592,16],[608,16],[624,16],[512,16],[528,16],[544,16],[560,16]],[[720,16],[704,16],[752,16],[736,16],[656,16],[640,16],[688,16],[672,16]],[[864,16],[880,16],[832,16],[848,16],[800,16],[816,16],[768,16],[784,16]],[[1008,16],[992,16],[976,16],[960,16],[944,16],[928,16],[912,16],[896,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16]],[[1168,16],[1152,16],[1200,16],[1184,16],[1232,16],[1216,16],[1264,16],[1248,16]],[[1312,16],[1328,16],[1280,16],[1296,16],[1376,16],[1392,16],[1344,16],[1360,16]],[[1456,16],[1440,16],[1424,16],[1408,16],[1520,16],[1504,16],[1488,16],[1472,16]],[[1600,16],[1616,16],[1632,16],[1648,16],[1536,16],[1552,16],[1568,16],[1584,16]],[[1744,16],[1728,16],[1776,16],[1760,16],[1680,16],[1664,16],[1712,16],[1696,16]],[[1888,16],[1904,16],[1856,16],[1872,16],[1824,16],[1840,16],[1792,16],[1808,16]],[[2032,16],[2016,16],[2000,16],[1984,16],[1968,16],[1952,16],[1936,16],[1920,16]]]},{"name":"Radix 4 + planarize: read","buffer":"staging","instr":"4 x ld.shared.v4 (the 4 quarters n3)","note":"lane L reads n' = 4L .. 4L + 3 in each quarter","wavefronts":512,"ideal":512,"bytes":65536,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16],[144,16],[128,16],[176,16],[160,16],[208,16],[192,16],[240,16],[224,16],[288,16],[304,16],[256,16],[272,16],[352,16],[368,16],[320,16],[336,16],[432,16],[416,16],[400,16],[384,16],[496,16],[480,16],[464,16],[448,16]],[[16384,16],[16400,16],[16416,16],[16432,16],[16448,16],[16464,16],[16480,16],[16496,16],[16528,16],[16512,16],[16560,16],[16544,16],[16592,16],[16576,16],[16624,16],[16608,16],[16672,16],[16688,16],[16640,16],[16656,16],[16736,16],[16752,16],[16704,16],[16720,16],[16816,16],[16800,16],[16784,16],[16768,16],[16880,16],[16864,16],[16848,16],[16832,16]],[[32768,16],[32784,16],[32800,16],[32816,16],[32832,16],[32848,16],[32864,16],[32880,16],[32912,16],[32896,16],[32944,16],[32928,16],[32976,16],[32960,16],[33008,16],[32992,16],[33056,16],[33072,16],[33024,16],[33040,16],[33120,16],[33136,16],[33088,16],[33104,16],[33200,16],[33184,16],[33168,16],[33152,16],[33264,16],[33248,16],[33232,16],[33216,16]],[[49152,16],[49168,16],[49184,16],[49200,16],[49216,16],[49232,16],[49248,16],[49264,16],[49296,16],[49280,16],[49328,16],[49312,16],[49360,16],[49344,16],[49392,16],[49376,16],[49440,16],[49456,16],[49408,16],[49424,16],[49504,16],[49520,16],[49472,16],[49488,16],[49584,16],[49568,16],[49552,16],[49536,16],[49648,16],[49632,16],[49616,16],[49600,16]]]},{"name":"Radix 4 + planarize: write","buffer":"work","instr":"st.shared.v2 per plane (r = 0..3 contiguous)","note":"after the 4-point DFT and W16384^(n' r), into layout 0","wavefronts":512,"ideal":512,"bytes":65536,"phases":[[[0,8],[8,8],[16,8],[24,8],[32,8],[40,8],[48,8],[56,8],[64,8],[72,8],[80,8],[88,8],[96,8],[104,8],[112,8],[120,8],[8192,8],[8200,8],[8208,8],[8216,8],[8224,8],[8232,8],[8240,8],[8248,8],[8256,8],[8264,8],[8272,8],[8280,8],[8288,8],[8296,8],[8304,8],[8312,8]],[[32768,8],[32776,8],[32784,8],[32792,8],[32800,8],[32808,8],[32816,8],[32824,8],[32832,8],[32840,8],[32848,8],[32856,8],[32864,8],[32872,8],[32880,8],[32888,8],[40960,8],[40968,8],[40976,8],[40984,8],[40992,8],[41000,8],[41008,8],[41016,8],[41024,8],[41032,8],[41040,8],[41048,8],[41056,8],[41064,8],[41072,8],[41080,8]],[[2048,8],[2056,8],[2064,8],[2072,8],[2080,8],[2088,8],[2096,8],[2104,8],[2112,8],[2120,8],[2128,8],[2136,8],[2144,8],[2152,8],[2160,8],[2168,8],[10240,8],[10248,8],[10256,8],[10264,8],[10272,8],[10280,8],[10288,8],[10296,8],[10304,8],[10312,8],[10320,8],[10328,8],[10336,8],[10344,8],[10352,8],[10360,8]],[[34816,8],[34824,8],[34832,8],[34840,8],[34848,8],[34856,8],[34864,8],[34872,8],[34880,8],[34888,8],[34896,8],[34904,8],[34912,8],[34920,8],[34928,8],[34936,8],[43008,8],[43016,8],[43024,8],[43032,8],[43040,8],[43048,8],[43056,8],[43064,8],[43072,8],[43080,8],[43088,8],[43096,8],[43104,8],[43112,8],[43120,8],[43128,8]],[[4096,8],[4104,8],[4112,8],[4120,8],[4128,8],[4136,8],[4144,8],[4152,8],[4160,8],[4168,8],[4176,8],[4184,8],[4192,8],[4200,8],[4208,8],[4216,8],[12288,8],[12296,8],[12304,8],[12312,8],[12320,8],[12328,8],[12336,8],[12344,8],[12352,8],[12360,8],[12368,8],[12376,8],[12384,8],[12392,8],[12400,8],[12408,8]],[[36864,8],[36872,8],[36880,8],[36888,8],[36896,8],[36904,8],[36912,8],[36920,8],[36928,8],[36936,8],[36944,8],[36952,8],[36960,8],[36968,8],[36976,8],[36984,8],[45056,8],[45064,8],[45072,8],[45080,8],[45088,8],[45096,8],[45104,8],[45112,8],[45120,8],[45128,8],[45136,8],[45144,8],[45152,8],[45160,8],[45168,8],[45176,8]],[[6144,8],[6152,8],[6160,8],[6168,8],[6176,8],[6184,8],[6192,8],[6200,8],[6208,8],[6216,8],[6224,8],[6232,8],[6240,8],[6248,8],[6256,8],[6264,8],[14336,8],[14344,8],[14352,8],[14360,8],[14368,8],[14376,8],[14384,8],[14392,8],[14400,8],[14408,8],[14416,8],[14424,8],[14432,8],[14440,8],[14448,8],[14456,8]],[[38912,8],[38920,8],[38928,8],[38936,8],[38944,8],[38952,8],[38960,8],[38968,8],[38976,8],[38984,8],[38992,8],[39000,8],[39008,8],[39016,8],[39024,8],[39032,8],[47104,8],[47112,8],[47120,8],[47128,8],[47136,8],[47144,8],[47152,8],[47160,8],[47168,8],[47176,8],[47184,8],[47192,8],[47200,8],[47208,8],[47216,8],[47224,8]]]},{"name":"Stage 0: read A","buffer":"work","instr":"wgmma m64n32k16, A from shared (MN-major descriptor)","note":"16 tiles x 2 planes; layout 0","wavefronts":null,"ideal":null,"bytes":65536,"phases":[]},{"name":"Stage 0: write","buffer":"work","instr":"stmatrix.trans.x4","note":"twiddle, then into layout 1","wavefronts":512,"ideal":512,"bytes":65536,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[32768,16],[32784,16],[32800,16],[32816,16],[32832,16],[32848,16],[32864,16],[32880,16]],[[34816,16],[34832,16],[34848,16],[34864,16],[34880,16],[34896,16],[34912,16],[34928,16]],[[16384,16],[16400,16],[16416,16],[16432,16],[16448,16],[16464,16],[16480,16],[16496,16]],[[18432,16],[18448,16],[18464,16],[18480,16],[18496,16],[18512,16],[18528,16],[18544,16]],[[49152,16],[49168,16],[49184,16],[49200,16],[49216,16],[49232,16],[49248,16],[49264,16]],[[51200,16],[51216,16],[51232,16],[51248,16],[51264,16],[51280,16],[51296,16],[51312,16]]]},{"name":"Stage 1: read A","buffer":"work","instr":"wgmma m64n32k16, A from shared (MN-major descriptor)","note":"16 tiles x 2 planes; layout 1","wavefronts":null,"ideal":null,"bytes":65536,"phases":[]},{"name":"Stage 1: write","buffer":"work","instr":"st.b32","note":"twiddle, then into layout 2","wavefronts":512,"ideal":512,"bytes":65536,"phases":[[[0,4],[16,4],[32,4],[48,4],[4,4],[20,4],[36,4],[52,4],[8,4],[24,4],[40,4],[56,4],[12,4],[28,4],[44,4],[60,4],[576,4],[592,4],[608,4],[624,4],[580,4],[596,4],[612,4],[628,4],[584,4],[600,4],[616,4],[632,4],[588,4],[604,4],[620,4],[636,4]],[[64,4],[80,4],[96,4],[112,4],[68,4],[84,4],[100,4],[116,4],[72,4],[88,4],[104,4],[120,4],[76,4],[92,4],[108,4],[124,4],[512,4],[528,4],[544,4],[560,4],[516,4],[532,4],[548,4],[564,4],[520,4],[536,4],[552,4],[568,4],[524,4],[540,4],[556,4],[572,4]],[[32768,4],[32784,4],[32800,4],[32816,4],[32772,4],[32788,4],[32804,4],[32820,4],[32776,4],[32792,4],[32808,4],[32824,4],[32780,4],[32796,4],[32812,4],[32828,4],[33344,4],[33360,4],[33376,4],[33392,4],[33348,4],[33364,4],[33380,4],[33396,4],[33352,4],[33368,4],[33384,4],[33400,4],[33356,4],[33372,4],[33388,4],[33404,4]],[[32832,4],[32848,4],[32864,4],[32880,4],[32836,4],[32852,4],[32868,4],[32884,4],[32840,4],[32856,4],[32872,4],[32888,4],[32844,4],[32860,4],[32876,4],[32892,4],[33280,4],[33296,4],[33312,4],[33328,4],[33284,4],[33300,4],[33316,4],[33332,4],[33288,4],[33304,4],[33320,4],[33336,4],[33292,4],[33308,4],[33324,4],[33340,4]],[[2048,4],[2064,4],[2080,4],[2096,4],[2052,4],[2068,4],[2084,4],[2100,4],[2056,4],[2072,4],[2088,4],[2104,4],[2060,4],[2076,4],[2092,4],[2108,4],[2624,4],[2640,4],[2656,4],[2672,4],[2628,4],[2644,4],[2660,4],[2676,4],[2632,4],[2648,4],[2664,4],[2680,4],[2636,4],[2652,4],[2668,4],[2684,4]],[[2112,4],[2128,4],[2144,4],[2160,4],[2116,4],[2132,4],[2148,4],[2164,4],[2120,4],[2136,4],[2152,4],[2168,4],[2124,4],[2140,4],[2156,4],[2172,4],[2560,4],[2576,4],[2592,4],[2608,4],[2564,4],[2580,4],[2596,4],[2612,4],[2568,4],[2584,4],[2600,4],[2616,4],[2572,4],[2588,4],[2604,4],[2620,4]],[[34816,4],[34832,4],[34848,4],[34864,4],[34820,4],[34836,4],[34852,4],[34868,4],[34824,4],[34840,4],[34856,4],[34872,4],[34828,4],[34844,4],[34860,4],[34876,4],[35392,4],[35408,4],[35424,4],[35440,4],[35396,4],[35412,4],[35428,4],[35444,4],[35400,4],[35416,4],[35432,4],[35448,4],[35404,4],[35420,4],[35436,4],[35452,4]],[[34880,4],[34896,4],[34912,4],[34928,4],[34884,4],[34900,4],[34916,4],[34932,4],[34888,4],[34904,4],[34920,4],[34936,4],[34892,4],[34908,4],[34924,4],[34940,4],[35328,4],[35344,4],[35360,4],[35376,4],[35332,4],[35348,4],[35364,4],[35380,4],[35336,4],[35352,4],[35368,4],[35384,4],[35340,4],[35356,4],[35372,4],[35388,4]]]},{"name":"Stage 2: read A","buffer":"work","instr":"wgmma m64n32k16, A from shared (MN-major descriptor)","note":"16 tiles x 2 planes; layout 2","wavefronts":null,"ideal":null,"bytes":65536,"phases":[]},{"name":"Stage 2: write","buffer":"staging out","instr":"st.shared.b32 (half2 re, im)","note":"natural order X[r + 4 k'], for the TMA store","wavefronts":512,"ideal":512,"bytes":65536,"phases":[[[0,4],[144,4],[288,4],[432,4],[576,4],[720,4],[864,4],[1008,4],[4,4],[148,4],[292,4],[436,4],[580,4],[724,4],[868,4],[1012,4],[8,4],[152,4],[296,4],[440,4],[584,4],[728,4],[872,4],[1016,4],[12,4],[156,4],[300,4],[444,4],[588,4],[732,4],[876,4],[1020,4]],[[8192,4],[8336,4],[8480,4],[8624,4],[8768,4],[8912,4],[9056,4],[9200,4],[8196,4],[8340,4],[8484,4],[8628,4],[8772,4],[8916,4],[9060,4],[9204,4],[8200,4],[8344,4],[8488,4],[8632,4],[8776,4],[8920,4],[9064,4],[9208,4],[8204,4],[8348,4],[8492,4],[8636,4],[8780,4],[8924,4],[9068,4],[9212,4]],[[32768,4],[32912,4],[33056,4],[33200,4],[33344,4],[33488,4],[33632,4],[33776,4],[32772,4],[32916,4],[33060,4],[33204,4],[33348,4],[33492,4],[33636,4],[33780,4],[32776,4],[32920,4],[33064,4],[33208,4],[33352,4],[33496,4],[33640,4],[33784,4],[32780,4],[32924,4],[33068,4],[33212,4],[33356,4],[33500,4],[33644,4],[33788,4]],[[40960,4],[41104,4],[41248,4],[41392,4],[41536,4],[41680,4],[41824,4],[41968,4],[40964,4],[41108,4],[41252,4],[41396,4],[41540,4],[41684,4],[41828,4],[41972,4],[40968,4],[41112,4],[41256,4],[41400,4],[41544,4],[41688,4],[41832,4],[41976,4],[40972,4],[41116,4],[41260,4],[41404,4],[41548,4],[41692,4],[41836,4],[41980,4]],[[1024,4],[1168,4],[1312,4],[1456,4],[1600,4],[1744,4],[1888,4],[2032,4],[1028,4],[1172,4],[1316,4],[1460,4],[1604,4],[1748,4],[1892,4],[2036,4],[1032,4],[1176,4],[1320,4],[1464,4],[1608,4],[1752,4],[1896,4],[2040,4],[1036,4],[1180,4],[1324,4],[1468,4],[1612,4],[1756,4],[1900,4],[2044,4]],[[9216,4],[9360,4],[9504,4],[9648,4],[9792,4],[9936,4],[10080,4],[10224,4],[9220,4],[9364,4],[9508,4],[9652,4],[9796,4],[9940,4],[10084,4],[10228,4],[9224,4],[9368,4],[9512,4],[9656,4],[9800,4],[9944,4],[10088,4],[10232,4],[9228,4],[9372,4],[9516,4],[9660,4],[9804,4],[9948,4],[10092,4],[10236,4]],[[33792,4],[33936,4],[34080,4],[34224,4],[34368,4],[34512,4],[34656,4],[34800,4],[33796,4],[33940,4],[34084,4],[34228,4],[34372,4],[34516,4],[34660,4],[34804,4],[33800,4],[33944,4],[34088,4],[34232,4],[34376,4],[34520,4],[34664,4],[34808,4],[33804,4],[33948,4],[34092,4],[34236,4],[34380,4],[34524,4],[34668,4],[34812,4]],[[41984,4],[42128,4],[42272,4],[42416,4],[42560,4],[42704,4],[42848,4],[42992,4],[41988,4],[42132,4],[42276,4],[42420,4],[42564,4],[42708,4],[42852,4],[42996,4],[41992,4],[42136,4],[42280,4],[42424,4],[42568,4],[42712,4],[42856,4],[43000,4],[41996,4],[42140,4],[42284,4],[42428,4],[42572,4],[42716,4],[42860,4],[43004,4]]]},{"name":"Store","buffer":"staging out","instr":"TMA tensor store (5-dim box)","note":"shared -> global, natural order","wavefronts":512,"ideal":512,"bytes":65536,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[16384,16],[16400,16],[16416,16],[16432,16],[16448,16],[16464,16],[16480,16],[16496,16]],[[576,16],[592,16],[608,16],[624,16],[512,16],[528,16],[544,16],[560,16]],[[16960,16],[16976,16],[16992,16],[17008,16],[16896,16],[16912,16],[16928,16],[16944,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16]],[[17408,16],[17424,16],[17440,16],[17456,16],[17472,16],[17488,16],[17504,16],[17520,16]],[[1600,16],[1616,16],[1632,16],[1648,16],[1536,16],[1552,16],[1568,16],[1584,16]],[[17984,16],[18000,16],[18016,16],[18032,16],[17920,16],[17936,16],[17952,16],[17968,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[18432,16],[18448,16],[18464,16],[18480,16],[18496,16],[18512,16],[18528,16],[18544,16]],[[2624,16],[2640,16],[2656,16],[2672,16],[2560,16],[2576,16],[2592,16],[2608,16]],[[19008,16],[19024,16],[19040,16],[19056,16],[18944,16],[18960,16],[18976,16],[18992,16]],[[3072,16],[3088,16],[3104,16],[3120,16],[3136,16],[3152,16],[3168,16],[3184,16]],[[19456,16],[19472,16],[19488,16],[19504,16],[19520,16],[19536,16],[19552,16],[19568,16]],[[3648,16],[3664,16],[3680,16],[3696,16],[3584,16],[3600,16],[3616,16],[3632,16]],[[20032,16],[20048,16],[20064,16],[20080,16],[19968,16],[19984,16],[20000,16],[20016,16]]]}],"errors":{"exact":4.387056863175756e-15,"f16":0.00041801834587495913,"floor":0.0002082635948598154},"layouts":[[{"bit":"n0.0","slot":"t0"},{"bit":"n0.1","slot":"t1"},{"bit":"n0.2","slot":"m2"},{"bit":"n0.3","slot":"m3"},{"bit":"n1.0","slot":"m4"},{"bit":"n1.1","slot":"m5"},{"bit":"n1.2","slot":"t2"},{"bit":"n1.3","slot":"t3"},{"bit":"r.0","slot":"m0"},{"bit":"r.1","slot":"m1"}],[{"bit":"K0.0","slot":"m3"},{"bit":"K0.1","slot":"m4"},{"bit":"K0.2","slot":"m5"},{"bit":"K0.3","slot":"t0"},{"bit":"n0.0","slot":"t1"},{"bit":"n0.1","slot":"t2"},{"bit":"n0.2","slot":"m2"},{"bit":"n0.3","slot":"t3"},{"bit":"r.0","slot":"m0"},{"bit":"r.1","slot":"m1"}],[{"bit":"K1.0","slot":"m0"},{"bit":"K1.1","slot":"m3"},{"bit":"K1.2","slot":"m4"},{"bit":"K1.3","slot":"m5"},{"bit":"K0.0","slot":"t0"},{"bit":"K0.1","slot":"t1"},{"bit":"K0.2","slot":"t2"},{"bit":"K0.3","slot":"t3"},{"bit":"r.0","slot":"m1"},{"bit":"r.1","slot":"m2"}]],"out_dims":[[11,12],[6,7,8,9,10],[5],[13]],"options":["stmatrix.trans","st.b32","st.b32"],"plane_bytes":32768,"buffer_bytes":65536};
+const bget = (type, n) => BASE.rows.find(r => r.type === type && +r.N === n);
+const C = D.counts, E = D.errors.N4096_fwd;
+{
+  const b16 = bget('c16f', 16384), copy = +b16.copy_gbps;
+  document.getElementById('kpis').innerHTML = [
+    [Math.round(+b16.gbps).toLocaleString('en'), `GB/s: cuFFT half at N = 16384, measured (${Math.round(100 * b16.gbps / copy)}% of copy)`],
+    ['≈ ' + (Math.round(0.9 * copy / 100) * 100).toLocaleString('en'), `GB/s: our target, 90% of copy, about ${(0.9 * copy / b16.gbps).toFixed(1)}× (planned)`],
+    [`${b16.kernels} → 1`, 'kernels per transform: cuFFT → ours'],
+    [fmt(F16.errors.f16, 1), `our f16 error at 16384, model (cuFFT ${fmt(+b16.rel_error, 1)})`],
+    ['4 · 16³', 'radix 4 + three radix-16 wgmma stages'],
+    ['196 KB', 'shared memory per SM, of 227']
+  ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join('');
+}
+// cuFFT baseline: chart and table
+{
+  const sizes = [...new Set(BASE.rows.map(r => +r.N))].sort((x, y) => x - y);
+  const kb = n => n >= 1048576 ? (n / 1048576) + 'M' : n >= 1024 ? (n / 1024) + 'K' : '' + n;
+  const copy = +bget('c16f', sizes[0]).copy_gbps;
+  document.getElementById('basetab').innerHTML = '<thead><tr><th>N</th><th class="n">half GB/s</th><th class="n">% copy</th><th class="n">kernels</th><th class="n">float GB/s</th><th class="n">half error</th></tr></thead><tbody>' +
+    sizes.map(n => { const h = bget('c16f', n), f = bget('c32f', n); return `<tr class="${n >= 16384 && n <= 65536 ? 'us' : ''}"><td>${kb(n)}</td><td class="n">${Math.round(+h.gbps).toLocaleString('en')}</td><td class="n">${Math.round(100 * h.gbps / h.copy_gbps)}</td><td class="n">${h.kernels}</td><td class="n">${f ? Math.round(+f.gbps).toLocaleString('en') : ''}</td><td class="n">${fmt(+h.rel_error, 1)}</td></tr>`; }).join('') + '</tbody>';
+  const bs = document.querySelector('#basefig svg');
+  const drawBase = () => {
+    const W = bs.clientWidth, H = bs.clientHeight, L = 52, Rm = W < 520 ? 14 : 92, T = 14, B = 34;
+    const x = i => L + (W - L - Rm) * i / (sizes.length - 1), y = v => T + (H - T - B) * (1 - v / 3200);
+    let o = '';
+    for (let v = 0; v <= 3000; v += 1000) o += `<line x1="${L}" x2="${W - Rm}" y1="${y(v)}" y2="${y(v)}" stroke="${col('--line')}"/><text x="${L - 8}" y="${y(v) + 5}" text-anchor="end">${v ? v / 1000 + 'K' : 0}</text>`;
+    sizes.forEach((n, i) => { if (W >= 520 || i % 2 === 0) o += `<text x="${x(i)}" y="${H - 10}" text-anchor="middle">${kb(n)}</text>`; });
+    const i16 = sizes.indexOf(16384), i64 = sizes.indexOf(65536);
+    o += `<rect x="${x(i16) - 8}" y="${T}" width="${x(i64) - x(i16) + 16}" height="${H - T - B}" fill="${col('--pink')}" fill-opacity=".08"/>`;
+    o += `<line x1="${L}" x2="${W - Rm}" y1="${y(copy)}" y2="${y(copy)}" stroke="${col('--ink')}" stroke-dasharray="3 5"/>`;
+    const ser = [['c32f', '--mute', 'cuFFT float', 2], ['c16f', '--pink', 'cuFFT half', 3]];
+    for (const [t, c, name, w] of ser) {
+      const pts = sizes.map((n, i) => `${x(i)},${y(+bget(t, n).gbps)}`).join(' ');
+      o += `<polyline points="${pts}" fill="none" stroke="${col(c)}" stroke-width="${w}"/>`;
+      sizes.forEach((n, i) => o += `<circle cx="${x(i)}" cy="${y(+bget(t, n).gbps)}" r="${w}" fill="${col(c)}"/>`);
+      if (Rm > 20) o += `<text x="${W - Rm + 8}" y="${y(+bget(t, sizes[sizes.length - 1]).gbps) + 5}" style="fill:${col(c)}">${name}</text>`;
+    }
+    if (Rm > 20) o += `<text x="${W - Rm + 8}" y="${y(copy) + 5}">copy</text>`;
+    o += `<text x="${(x(i16) + x(i64)) / 2}" y="${y(copy) + 26}" text-anchor="middle" style="fill:${col('--pink')}">first targets</text>`;
+    if (Rm <= 20) o += `<text x="${L + 6}" y="${H - B - 8}"><tspan style="fill:${col('--pink')}">half</tspan> · <tspan style="fill:${col('--mute')}">float</tspan> · dashed: copy</text>`;
+    bs.innerHTML = o;
+  };
+  new ResizeObserver(drawBase).observe(bs);
+}
+// maps
+const desc = ['stride 256: rows = columns of 16 points, 4 grid rows apart', 'stride 16: rows inside each 256-point block', 'stride 1: 16 neighbours; no twiddle after it'];
+document.getElementById('maps').innerHTML = [0, 1, 2].map(s => `<div class="map"><h3>Stage ${s}</h3><div class="sub">${desc[s]}</div><div class="cv"><canvas id="c${s}" tabindex="0" aria-label="Memory map of stage ${s}"></canvas></div></div>`).join('');
+let sel = 1234, stageSel = 0;
+const cvs = [0, 1, 2].map(s => document.getElementById('c' + s));
+function drawMap(s) {
+  const c = cvs[s], dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cell = W / 64, r = rowOf(sel, s), hit = new Set(r.pos);
+  for (let p = 0; p < N; p++) {
+    const x = (p % 64) * cell, y = Math.floor(p / 64) * cell;
+    g.fillStyle = TILE[rowOf(p, s).tile];
+    g.fillRect(x, y, Math.max(cell - (cell > 4 ? 0.6 : 0), 1), Math.max(cell - (cell > 4 ? 0.6 : 0), 1));
+  }
+  const big = Math.max(cell * 1.9, 5);
+  for (const p of [...r.pos.filter(p => p !== sel), sel]) {
+    const x = (p % 64 + 0.5) * cell - big / 2, y = (Math.floor(p / 64) + 0.5) * cell - big / 2;
+    g.fillStyle = p === sel ? col('--yel') : col('--pink');
+    g.strokeStyle = col('--bg'); g.lineWidth = 1;
+    g.fillRect(x, y, big, big); g.strokeRect(x, y, big, big);
+  }
+}
+function drawMaps() { [0, 1, 2].forEach(drawMap); }
+const mapObs = new ResizeObserver(drawMaps); cvs.forEach(c => mapObs.observe(c));
+cvs.forEach((c, s) => {
+  c.addEventListener('click', e => {
+    const b = c.getBoundingClientRect(), cell = b.width / 64;
+    const x = Math.min(63, Math.floor((e.clientX - b.left) / cell)), y = Math.min(63, Math.floor((e.clientY - b.top) / cell));
+    setSel(y * 64 + x, s);
+  });
+  c.addEventListener('keydown', e => {
+    const d = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: 64, ArrowUp: -64}[e.key];
+    if (d) { e.preventDefault(); setSel((sel + d + N) % N, s); }
+  });
+});
+const ptIn = document.getElementById('pt');
+ptIn.addEventListener('input', () => { const v = parseInt(ptIn.value, 10); if (v >= 0 && v < N) setSel(v, stageSel); });
+[0, 1, 2].forEach(s => document.getElementById('s' + s).addEventListener('click', () => setSel(sel, s)));
+function setSel(p, s) {
+  sel = p; stageSel = s; ptIn.value = p;
+  [0, 1, 2].forEach(k => document.getElementById('s' + k).setAttribute('aria-pressed', String(k === s)));
+  drawMaps(); facts(); circle(); if (typeof drawGraph === 'function') drawGraph();
+  try { localStorage.setItem('r16sel', JSON.stringify([p, s])); } catch (e) {}
+}
+// detail facts
+function facts() {
+  const s = stageSel, r = rowOf(sel, s), rr = r.row % 64, w = rr >> 4, g = rr & 7, h = (rr & 15) >> 3, q = r.a % 4, m = r.a >> 2;
+  const out = r.pos[r.a], tw = s < S - 1 ? `w<sub>${r.len}</sub><sup>${r.j}·c</sup>, c = 0 … 15 (α = 2π·${r.j}/${r.len})` : 'none (last stage)';
+  const rows = [
+    ['Point', `${sel} is input a = ${r.a} of its row`],
+    ['Row', `b = ${r.b}, j = ${r.j}, stride ${r.st}; GEMM row ${r.row} of 256`],
+    ['Positions', r.pos.join(', ')],
+    ['wgmma tile', `${r.tile} of 4, tile row ${rr}`],
+    ['Threads', `warp ${w}, lanes ${4 * g}–${4 * g + 3}, register half ${h}`],
+    ['This output', `c = ${r.a} → lane ${4 * g + q}, registers ${4 * m + 2 * h}, ${4 * m + 2 * h + 1} (Re, Im); written to ${out}`],
+    ['Twiddle', tw],
+  ];
+  if (s === S - 1) rows.push(['Final place', `X[k] at digit-reversed position: k = ${digrev(sel)} lands at ${sel}`]);
+  document.getElementById('facts').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+}
+function digrev(p) { let o = 0; for (let i = 0; i < S; i++) { o = o * R + p % R; p = Math.floor(p / R); } return o; }
+// twiddle circle
+const circSvg = document.querySelector('#circ svg');
+const QC = ['--sky', '--pink', '--ink', '--yel'];
+function circle() {
+  const W = circSvg.clientWidth, H = circSvg.clientHeight, s = stageSel, r = rowOf(sel, s);
+  if (s === S - 1) { circSvg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">Stage 2 has no twiddles (stride 1, j = 0)</text>`; return; }
+  const cx = W / 2, cy = H / 2, rad = Math.min(W, H) / 2 - 34;
+  const pt = c => { const a = -2 * Math.PI * ((r.j * c) % r.len) / r.len; return [cx + rad * Math.cos(a), cy - rad * Math.sin(a)]; };
+  let o = `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="none" stroke="${col('--line')}" stroke-width="1.5"/>`;
+  o += `<line x1="${cx - rad - 8}" y1="${cy}" x2="${cx + rad + 8}" y2="${cy}" stroke="${col('--line')}"/><line x1="${cx}" y1="${cy - rad - 8}" x2="${cx}" y2="${cy + rad + 8}" stroke="${col('--line')}"/>`;
+  for (let q = 0; q < 4; q++) {
+    const pts = [0, 1, 2, 3].map(m => pt(q + 4 * m));
+    o += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${col(QC[q])}" stroke-width="2" opacity=".75"/>`;
+    pts.forEach((p, m) => {
+      o += `<circle cx="${p[0]}" cy="${p[1]}" r="${m ? 5 : 7}" fill="${m ? col('--bg2') : col(QC[q])}" stroke="${col(QC[q])}" stroke-width="2"/>`;
+    });
+  }
+  // labels, pushed outward; coinciding points share one label
+  const seen = new Map();
+  for (let c = 0; c < R; c++) { const k = (r.j * c) % r.len; seen.set(k, (seen.get(k) || []).concat(c)); }
+  for (const [k, cs] of seen) {
+    const a = -2 * Math.PI * k / r.len, lx = cx + (rad + 20) * Math.cos(a), ly = cy - (rad + 20) * Math.sin(a);
+    o += `<text x="${lx}" y="${ly + 5}" text-anchor="middle">${cs.length > 3 ? cs.slice(0, 2).join(',') + '…' : cs.join(',')}</text>`;
+  }
+  circSvg.innerHTML = o;
+}
+new ResizeObserver(circle).observe(circSvg);
+// recurrence error chart
+const errSvg = document.querySelector('#err svg');
+function errChart() {
+  const W = errSvg.clientWidth, H = errSvg.clientHeight, L = 58, Rm = W < 520 ? 16 : 128, T = 14, B = 40;
+  const rec = D.recurrence, n = rec.rotation_f32.length;
+  const lx = v => L + (W - L - Rm) * (Math.log2(v) / Math.log2(n));
+  const ly = v => T + (H - T - B) * (-Math.log10(Math.max(v, 1e-8)) - 1) / 7;
+  let o = '';
+  for (let e = -1; e >= -8; e--) { const y = ly(10 ** e); o += `<line x1="${L}" x2="${W - Rm}" y1="${y}" y2="${y}" stroke="${col('--line')}"/><text x="${L - 8}" y="${y + 5}" text-anchor="end">1e${e}</text>`; }
+  [1, 4, 16, 64, 256].forEach(v => o += `<text x="${lx(v)}" y="${H - 14}" text-anchor="middle">${v}</text>`);
+  o += `<text x="${W - Rm}" y="${H - 14}" text-anchor="end" dy="-18" style="fill:${col('--mute')}">n</text>`;
+  const x3 = lx(4); // n = 3 steps -> value index 3 = chain position 4
+  o += `<line x1="${x3}" x2="${x3}" y1="${T}" y2="${H - B}" stroke="${col('--yel')}" stroke-dasharray="4 4"/><text x="${x3 + 6}" y="${T + 16}" style="fill:${col('--yel')}">kernel: n = 4</text>`;
+  const series = [['rotation_f16', '--pink', 'angle add., f16'], ['chebyshev_f32', '--mute', 'Chebyshev, f32'], ['rotation_f32', '--sky', 'angle add., f32']];
+  series.forEach(([k, c, name]) => {
+    const v = rec[k], pts = v.map((e, i) => `${lx(i + 1)},${ly(e)}`).join(' ');
+    o += `<polyline points="${pts}" fill="none" stroke="${col(c)}" stroke-width="${k === 'rotation_f32' ? 3 : 2}"/>`;
+    if (Rm > 20) o += `<text x="${W - Rm + 6}" y="${ly(v[v.length - 1]) + 5}" style="fill:${col(c)}">${name}</text>`;
+  });
+  const yf = ly(rec.f16_rounding);
+  o += `<line x1="${L}" x2="${W - Rm}" y1="${yf}" y2="${yf}" stroke="${col('--ink')}" stroke-dasharray="2 5"/><text x="${L + 6}" y="${yf - 8}">f16 rounding of a twiddle ${fmt(rec.f16_rounding, 1)}</text>`;
+  if (Rm <= 20) o += `<text x="${L + 6}" y="${H - B - 8}"><tspan style="fill:${col('--sky')}">f32 rotation</tspan> · <tspan style="fill:${col('--pink')}">f16</tspan> · <tspan style="fill:${col('--mute')}">Chebyshev</tspan></text>`;
+  errSvg.innerHTML = o;
+}
+new ResizeObserver(errChart).observe(errSvg);
+// G16 heat map
+const gSvg = document.querySelector('#g16fig svg');
+function g16() {
+  const W = gSvg.clientWidth, H = gSvg.clientHeight, side = Math.min(W, H) - 30, cell = side / 32, x0 = (W - side) / 2, y0 = 4;
+  let o = '';
+  for (let a = 0; a < 16; a++) for (let c = 0; c < 16; c++) {
+    const ang = -2 * Math.PI * a * c / 16, re = Math.cos(ang), im = Math.sin(ang);
+    const blk = [[re, im], [-im, re]];
+    for (let u = 0; u < 2; u++) for (let v = 0; v < 2; v++) {
+      const val = blk[u][v], t = Math.abs(val), hue = val >= 0 ? col('--sky') : col('--pink');
+      o += `<rect x="${x0 + (2 * c + v) * cell}" y="${y0 + (2 * a + u) * cell}" width="${cell + .3}" height="${cell + .3}" fill="${hue}" fill-opacity="${(0.08 + 0.92 * t).toFixed(2)}"/>`;
+    }
+  }
+  o += `<text x="${x0}" y="${y0 + side + 20}">rows k = 2a+u (A columns)</text><text x="${x0 + side}" y="${y0 + side + 20}" text-anchor="end"><tspan style="fill:${col('--sky')}">+</tspan> / <tspan style="fill:${col('--pink')}">−</tspan></text>`;
+  gSvg.innerHTML = o;
+}
+new ResizeObserver(g16).observe(gSvg);
+// tables
+document.getElementById('cost').innerHTML = '<thead><tr><th>Approach (N = 4096)</th><th class="n">FLOP/pt</th><th class="n">FLOP/B</th></tr></thead><tbody>' + [
+  ['Butterflies, CUDA cores (5 N log₂N)', 60, 7.5, ''], ['Radix-16 wgmma, 3 stages (this plan)', 384, 48, 'us'], ['Radix-64 wgmma, 2 stages (dropped)', 1024, 128, ''], ['Dense 4096 DFT as one GEMM', 16384, 2048, '']
+].map(([a, f, b, c]) => `<tr class="${c}"><td>${a}</td><td class="n">${f.toLocaleString('en')}</td><td class="n">${b.toLocaleString('en')}</td></tr>`).join('') + '</tbody>';
+const er = D.errors;
+document.getElementById('acc').innerHTML = '<thead><tr><th>Case</th><th class="n">our f16 model</th><th class="n">cuFFT half</th><th class="n">f16 floor</th></tr></thead><tbody>' +
+  Object.entries(er).map(([k, v]) => { const n = +k.match(/N(\d+)/)[1], c = k.includes('fwd') ? bget('c16f', n) : null;
+    return `<tr><td>${k.replace('N', 'N = ').replace('_fwd', ', forward').replace('_inv', ', inverse')}</td><td class="n">${fmt(v.f16_recurrence)}</td><td class="n">${c ? fmt(+c.rel_error) : ''}</td><td class="n">${fmt(v.f16_output_rounding_floor)}</td></tr>`; }).join('') +
+  `<tr class="us"><td>N = 16384, forward (dataflow16k)</td><td class="n">${fmt(F16.errors.f16)}</td><td class="n">${fmt(+bget('c16f', 16384).rel_error)}</td><td class="n">${fmt(F16.errors.floor)}</td></tr></tbody>`;
+// pipeline strip (N = 16384)
+document.getElementById('pipe').innerHTML = [
+  ['Load', 'TMA: global → staging, 64 KB per signal (f16 complex)'],
+  ['Radix 4 + planarize', '4-point DFT over the quarters n₃ (adds, ±i), × W<sub>16384</sub><sup>n′r</sup>, split re / im; CUDA cores'],
+  ['Stage 0', 'A: 1024 rows (16 tiles × 64)<br><span class="bop">B: DFT16 (G16)</span><br>D (f32) × W<sub>256</sub><sup>n₁K₀</sup> → f16'],
+  ['Stage 1', 'A: 1024 rows<br><span class="bop">B: DFT16 (G16)</span><br>D (f32) × W<sub>4096</sub><sup>n₀(K₀+16K₁)</sup> → f16'],
+  ['Stage 2', 'A: 1024 rows<br><span class="bop">B: DFT16 (G16)</span><br>D (f32) → f16, natural order X[r + 4k′]'],
+  ['Store', 'TMA store, 5-dim box → global']
+].map(([t, d]) => `<div class="st"><b>${t}</b>${d}</div>`).join('<span class="ar" aria-hidden="true">→</span>');
+// flow graphs: 16 x 16 (frequency / time) and 4 x 16 (the structure of 16384 = 4 x 4096)
+const gSvgEl = document.getElementById('graph'), gWrap = document.getElementById('gwrap');
+const ROW = 16, GTOP = 46;
+let gMode = 'dif';
+const rev256 = p => (p % 16) * 16 + Math.floor(p / 16);
+function gcfg() {
+  const strided = (j, r) => Array.from({length: r}, (_, a) => j + 16 * a), block = b => Array.from({length: 16}, (_, a) => 16 * b + a);
+  if (gMode === 'mix') return {n: 64, title: 'Mixed-radix flow graph, N = 64 = 4 × 16 (like 16384 = 4 × 4096)',
+    pos0: j => strided(j, 4), g0: p => p % 16, k0: 16, pos1: block, g1: p => p >> 4, k1: 4,
+    tw: p => ((p % 16) * (p >> 4)) % 64, twBase: 'W = W₆₄', twOn0: true,
+    inLab: p => p, outLab: p => (p >> 4) + 4 * (p & 15),
+    h0: 'stage 0: 16 radix-4 dragonflies, stride 16', h0b: '4-point DFT: adds, ±i (CUDA cores)',
+    h1: 'stage 1: 4 dragonflies of 16, stride 1', h1b: 'each = A row · B (DFT16)',
+    note: 'Radix 4 first, over the four quarters (stride N/4), then each output line is multiplied by W<sub>64</sub><sup>j·r</sup> (for 16384: W<sub>16384</sub><sup>n′·r</sup>), then one FFT of N/4 points per r: here a single radix-16 stage, for 16384 the three stages of 4096. Output X[r + 4k′]: r = position / 16, k′ = position % 16. The kernel writes it straight into natural order in its last stage. Pink: the dragonflies of the selected point; click a row to select.'};
+  const dit = gMode === 'dit';
+  return {n: 256, title: 'Radix-16 FFT flow graph, N = 256 = 16 × 16',
+    pos0: dit ? block : j => strided(j, 16), g0: p => dit ? p >> 4 : p % 16, k0: 16,
+    pos1: dit ? j => strided(j, 16) : block, g1: p => dit ? p % 16 : p >> 4, k1: 16,
+    tw: p => ((p % 16) * (p >> 4)) % 256, twBase: 'W = W₂₅₆', twOn0: !dit,
+    inLab: p => dit ? rev256(p) : p, outLab: p => dit ? p : rev256(p),
+    h0: `stage 0: 16 dragonflies, stride ${dit ? 1 : 16}`, h0b: 'each = A row · B (DFT16)',
+    h1: `stage 1: 16 dragonflies, stride ${dit ? 16 : 1}`, h1b: 'each = A row · B (DFT16)',
+    note: dit
+      ? 'Decimation in time: inputs in digit-reversed order (left labels are n of x[n]), outputs natural. Stage 0 has stride 1 and no twiddle; each line into stage 1 is multiplied by W<sub>256</sub><sup>j·a</sup> <b>before</b> the dragonfly, i.e. on the A side. Each dragonfly is still one row of A times <b>B</b>, the 16-point DFT matrix. Pink: the dragonflies of the selected point.'
+      : 'Decimation in frequency: inputs in natural order, outputs digit-reversed. Each dragonfly is one 16-point DFT (every input a to every output c with weight w<sub>16</sub><sup>ac</sup>): one row of A times <b>B</b>, the 16-point DFT matrix. Each line out of stage 0 is multiplied by W<sub>256</sub><sup>j·c</sup> <b>after</b> the dragonfly, i.e. on D (blank = 1). For 4096: one more stage in front, stride 256, twiddles W<sub>4096</sub><sup>j·c</sup>. Pink: the dragonflies of the selected point; click a row to select.'};
+}
+function drawGraph() {
+  const G = gcfg(), GN = G.n;
+  const W = Math.max(gWrap.clientWidth - 2, 720), H = GTOP + GN * ROW + 12;
+  gSvgEl.setAttribute('width', W); gSvgEl.setAttribute('height', H); gSvgEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const y = p => GTOP + (p + 0.5) * ROW;
+  const xIn = 62, twW = 78, outW = 74, span = (W - xIn - 10 - twW - outW - 10) / 2;
+  const s0a = xIn + 10, s0b = s0a + span, s1a = s0b + twW, s1b = s1a + span;
+  const p0 = Math.floor(sel % GN), j0 = G.g0(p0), b1 = G.g1(p0);
+  const sky = col('--sky'), pink = col('--pink'), mute = col('--mute'), line = col('--line'), yel = col('--yel');
+  let o = '';
+  const hd = (x, t, anchor = 'middle', yy = 18) => `<text x="${x}" y="${yy}" text-anchor="${anchor}" style="fill:${mute}">${t}</text>`;
+  o += hd(xIn - 4, 'x[n]', 'end') + hd((s0a + s0b) / 2, G.h0) + hd((s0b + s1a) / 2, G.twBase) + hd((s1a + s1b) / 2, G.h1) + hd(s1b + 8, 'X[k]', 'start');
+  o += hd((s0a + s0b) / 2, G.h0b, 'middle', 36) + hd((s1a + s1b) / 2, G.h1b, 'middle', 36);
+  let rows = '';
+  for (let p = 0; p < GN; p++) rows += `M${xIn} ${y(p)}H${s0a}M${s0b} ${y(p)}H${s1a}M${s1b} ${y(p)}H${s1b + 6}`;
+  o += `<path d="${rows}" stroke="${line}" fill="none"/>`;
+  const fly = (x0, x1, pos) => { let d = ''; for (const pa of pos) for (const pc of pos) d += `M${x0} ${y(pa)}L${x1} ${y(pc)}`; return d; };
+  for (let k = 0; k < G.k0; k++) o += `<path d="${fly(s0a, s0b, G.pos0(k))}" stroke="${sky}" stroke-opacity="${G.n === 64 ? .35 : .16}" fill="none"/>`;
+  for (let k = 0; k < G.k1; k++) o += `<path d="${fly(s1a, s1b, G.pos1(k))}" stroke="${sky}" stroke-opacity=".16" fill="none"/>`;
+  o += `<path d="${fly(s0a, s0b, G.pos0(j0))}" stroke="${pink}" stroke-opacity=".8" stroke-width="1.4" fill="none"/>`;
+  o += `<path d="${fly(s1a, s1b, G.pos1(b1))}" stroke="${pink}" stroke-opacity=".75" stroke-width="1.2" fill="none"/>`;
+  for (let p = 0; p < GN; p++) {
+    const hi0 = G.g0(p) === j0, hi1 = G.g1(p) === b1;
+    o += `<text x="${xIn - 4}" y="${y(p) + 4}" text-anchor="end" style="fill:${p === p0 ? yel : hi0 ? pink : mute}">${G.inLab(p)}</text>`;
+    for (const [x, h] of [[s0a, hi0], [s0b, hi0], [s1a, hi1], [s1b, hi1]])
+      o += `<circle cx="${x}" cy="${y(p)}" r="2.2" fill="${h ? pink : sky}"/>`;
+    const e = G.tw(p);
+    if (e) o += `<text x="${s0b + 8}" y="${y(p) + 4}" style="fill:${(G.twOn0 ? hi0 : hi1) ? yel : mute}">×W<tspan dy="-6" style="font-size:11px">${e}</tspan></text>`;
+    o += `<text x="${s1b + 8}" y="${y(p) + 4}" style="fill:${hi1 ? pink : mute}">X[${G.outLab(p)}]</text>`;
+  }
+  gSvgEl.innerHTML = o;
+  document.getElementById('gnote').innerHTML = G.note;
+  document.getElementById('gtitle').textContent = G.title;
+}
+[['dif', 'gdif'], ['dit', 'gdit'], ['mix', 'gmix']].forEach(([m, id]) => document.getElementById(id).addEventListener('click', () => {
+  gMode = m;
+  for (const [mm, ii] of [['dif', 'gdif'], ['dit', 'gdit'], ['mix', 'gmix']]) document.getElementById(ii).setAttribute('aria-pressed', String(mm === m));
+  drawGraph();
+}));
+const graphObs = new ResizeObserver(drawGraph); graphObs.observe(gWrap);
+gSvgEl.addEventListener('click', e => {
+  const b = gSvgEl.getBoundingClientRect(), p = Math.floor((e.clientY - b.top - GTOP) / ROW);
+  if (p >= 0 && p < gcfg().n) setSel(p, stageSel);
+});
+// read / write per stage, N = 4096 (dataflow_model.py) or 16384 (dataflow16k.py)
+const F = {"design":{"perm0":[0,1,2,3,4,5,6,7],"perm1":[0,1,2,6,3,4,5,7],"perm2":[3,4,5,6,0,1,2,7],"opt0":"stmatrix","opt1":"stmatrix.trans","src_in":[5,6,7,8,9,10,11],"src_out":[11,9,10,5,6,7,8],"out_dims":[[11],[9,10],[5,6,7,8]]},"steps":[{"name":"Load","buffer":"staging","instr":"TMA 2D box (cp.async.bulk.tensor)","note":"global -> shared, interleaved, natural order, 128 B swizzle","wavefronts":128,"ideal":128,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[144,16],[128,16],[176,16],[160,16],[208,16],[192,16],[240,16],[224,16]],[[288,16],[304,16],[256,16],[272,16],[352,16],[368,16],[320,16],[336,16]],[[432,16],[416,16],[400,16],[384,16],[496,16],[480,16],[464,16],[448,16]],[[576,16],[592,16],[608,16],[624,16],[512,16],[528,16],[544,16],[560,16]],[[720,16],[704,16],[752,16],[736,16],[656,16],[640,16],[688,16],[672,16]],[[864,16],[880,16],[832,16],[848,16],[800,16],[816,16],[768,16],[784,16]],[[1008,16],[992,16],[976,16],[960,16],[944,16],[928,16],[912,16],[896,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16]],[[1168,16],[1152,16],[1200,16],[1184,16],[1232,16],[1216,16],[1264,16],[1248,16]],[[1312,16],[1328,16],[1280,16],[1296,16],[1376,16],[1392,16],[1344,16],[1360,16]],[[1456,16],[1440,16],[1424,16],[1408,16],[1520,16],[1504,16],[1488,16],[1472,16]],[[1600,16],[1616,16],[1632,16],[1648,16],[1536,16],[1552,16],[1568,16],[1584,16]],[[1744,16],[1728,16],[1776,16],[1760,16],[1680,16],[1664,16],[1712,16],[1696,16]],[[1888,16],[1904,16],[1856,16],[1872,16],[1824,16],[1840,16],[1792,16],[1808,16]],[[2032,16],[2016,16],[2000,16],[1984,16],[1968,16],[1952,16],[1936,16],[1920,16]]]},{"name":"Planarize: read","buffer":"staging","instr":"ld.shared.v4 (4 complex per lane)","note":"lane L of step i reads n = 4 (L + 32 i)","wavefronts":128,"ideal":128,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16],[144,16],[128,16],[176,16],[160,16],[208,16],[192,16],[240,16],[224,16],[288,16],[304,16],[256,16],[272,16],[352,16],[368,16],[320,16],[336,16],[432,16],[416,16],[400,16],[384,16],[496,16],[480,16],[464,16],[448,16]],[[576,16],[592,16],[608,16],[624,16],[512,16],[528,16],[544,16],[560,16],[720,16],[704,16],[752,16],[736,16],[656,16],[640,16],[688,16],[672,16],[864,16],[880,16],[832,16],[848,16],[800,16],[816,16],[768,16],[784,16],[1008,16],[992,16],[976,16],[960,16],[944,16],[928,16],[912,16],[896,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16],[1168,16],[1152,16],[1200,16],[1184,16],[1232,16],[1216,16],[1264,16],[1248,16],[1312,16],[1328,16],[1280,16],[1296,16],[1376,16],[1392,16],[1344,16],[1360,16],[1456,16],[1440,16],[1424,16],[1408,16],[1520,16],[1504,16],[1488,16],[1472,16]],[[1600,16],[1616,16],[1632,16],[1648,16],[1536,16],[1552,16],[1568,16],[1584,16],[1744,16],[1728,16],[1776,16],[1760,16],[1680,16],[1664,16],[1712,16],[1696,16],[1888,16],[1904,16],[1856,16],[1872,16],[1824,16],[1840,16],[1792,16],[1808,16],[2032,16],[2016,16],[2000,16],[1984,16],[1968,16],[1952,16],[1936,16],[1920,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16],[2192,16],[2176,16],[2224,16],[2208,16],[2256,16],[2240,16],[2288,16],[2272,16],[2336,16],[2352,16],[2304,16],[2320,16],[2400,16],[2416,16],[2368,16],[2384,16],[2480,16],[2464,16],[2448,16],[2432,16],[2544,16],[2528,16],[2512,16],[2496,16]],[[2624,16],[2640,16],[2656,16],[2672,16],[2560,16],[2576,16],[2592,16],[2608,16],[2768,16],[2752,16],[2800,16],[2784,16],[2704,16],[2688,16],[2736,16],[2720,16],[2912,16],[2928,16],[2880,16],[2896,16],[2848,16],[2864,16],[2816,16],[2832,16],[3056,16],[3040,16],[3024,16],[3008,16],[2992,16],[2976,16],[2960,16],[2944,16]],[[3072,16],[3088,16],[3104,16],[3120,16],[3136,16],[3152,16],[3168,16],[3184,16],[3216,16],[3200,16],[3248,16],[3232,16],[3280,16],[3264,16],[3312,16],[3296,16],[3360,16],[3376,16],[3328,16],[3344,16],[3424,16],[3440,16],[3392,16],[3408,16],[3504,16],[3488,16],[3472,16],[3456,16],[3568,16],[3552,16],[3536,16],[3520,16]],[[3648,16],[3664,16],[3680,16],[3696,16],[3584,16],[3600,16],[3616,16],[3632,16],[3792,16],[3776,16],[3824,16],[3808,16],[3728,16],[3712,16],[3760,16],[3744,16],[3936,16],[3952,16],[3904,16],[3920,16],[3872,16],[3888,16],[3840,16],[3856,16],[4080,16],[4064,16],[4048,16],[4032,16],[4016,16],[4000,16],[3984,16],[3968,16]],[[4096,16],[4112,16],[4128,16],[4144,16],[4160,16],[4176,16],[4192,16],[4208,16],[4240,16],[4224,16],[4272,16],[4256,16],[4304,16],[4288,16],[4336,16],[4320,16],[4384,16],[4400,16],[4352,16],[4368,16],[4448,16],[4464,16],[4416,16],[4432,16],[4528,16],[4512,16],[4496,16],[4480,16],[4592,16],[4576,16],[4560,16],[4544,16]],[[4672,16],[4688,16],[4704,16],[4720,16],[4608,16],[4624,16],[4640,16],[4656,16],[4816,16],[4800,16],[4848,16],[4832,16],[4752,16],[4736,16],[4784,16],[4768,16],[4960,16],[4976,16],[4928,16],[4944,16],[4896,16],[4912,16],[4864,16],[4880,16],[5104,16],[5088,16],[5072,16],[5056,16],[5040,16],[5024,16],[5008,16],[4992,16]],[[5120,16],[5136,16],[5152,16],[5168,16],[5184,16],[5200,16],[5216,16],[5232,16],[5264,16],[5248,16],[5296,16],[5280,16],[5328,16],[5312,16],[5360,16],[5344,16],[5408,16],[5424,16],[5376,16],[5392,16],[5472,16],[5488,16],[5440,16],[5456,16],[5552,16],[5536,16],[5520,16],[5504,16],[5616,16],[5600,16],[5584,16],[5568,16]],[[5696,16],[5712,16],[5728,16],[5744,16],[5632,16],[5648,16],[5664,16],[5680,16],[5840,16],[5824,16],[5872,16],[5856,16],[5776,16],[5760,16],[5808,16],[5792,16],[5984,16],[6000,16],[5952,16],[5968,16],[5920,16],[5936,16],[5888,16],[5904,16],[6128,16],[6112,16],[6096,16],[6080,16],[6064,16],[6048,16],[6032,16],[6016,16]],[[6144,16],[6160,16],[6176,16],[6192,16],[6208,16],[6224,16],[6240,16],[6256,16],[6288,16],[6272,16],[6320,16],[6304,16],[6352,16],[6336,16],[6384,16],[6368,16],[6432,16],[6448,16],[6400,16],[6416,16],[6496,16],[6512,16],[6464,16],[6480,16],[6576,16],[6560,16],[6544,16],[6528,16],[6640,16],[6624,16],[6608,16],[6592,16]],[[6720,16],[6736,16],[6752,16],[6768,16],[6656,16],[6672,16],[6688,16],[6704,16],[6864,16],[6848,16],[6896,16],[6880,16],[6800,16],[6784,16],[6832,16],[6816,16],[7008,16],[7024,16],[6976,16],[6992,16],[6944,16],[6960,16],[6912,16],[6928,16],[7152,16],[7136,16],[7120,16],[7104,16],[7088,16],[7072,16],[7056,16],[7040,16]],[[7168,16],[7184,16],[7200,16],[7216,16],[7232,16],[7248,16],[7264,16],[7280,16],[7312,16],[7296,16],[7344,16],[7328,16],[7376,16],[7360,16],[7408,16],[7392,16],[7456,16],[7472,16],[7424,16],[7440,16],[7520,16],[7536,16],[7488,16],[7504,16],[7600,16],[7584,16],[7568,16],[7552,16],[7664,16],[7648,16],[7632,16],[7616,16]],[[7744,16],[7760,16],[7776,16],[7792,16],[7680,16],[7696,16],[7712,16],[7728,16],[7888,16],[7872,16],[7920,16],[7904,16],[7824,16],[7808,16],[7856,16],[7840,16],[8032,16],[8048,16],[8000,16],[8016,16],[7968,16],[7984,16],[7936,16],[7952,16],[8176,16],[8160,16],[8144,16],[8128,16],[8112,16],[8096,16],[8080,16],[8064,16]]]},{"name":"Planarize: write","buffer":"work","instr":"st.shared.v2 x 2 (4 re, 4 im per lane)","note":"into layout 0, planar","wavefronts":128,"ideal":128,"bytes":16384,"phases":[[[0,8],[8,8],[16,8],[24,8],[32,8],[40,8],[48,8],[56,8],[64,8],[72,8],[80,8],[88,8],[96,8],[104,8],[112,8],[120,8],[2048,8],[2056,8],[2064,8],[2072,8],[2080,8],[2088,8],[2096,8],[2104,8],[2112,8],[2120,8],[2128,8],[2136,8],[2144,8],[2152,8],[2160,8],[2168,8]],[[8192,8],[8200,8],[8208,8],[8216,8],[8224,8],[8232,8],[8240,8],[8248,8],[8256,8],[8264,8],[8272,8],[8280,8],[8288,8],[8296,8],[8304,8],[8312,8],[10240,8],[10248,8],[10256,8],[10264,8],[10272,8],[10280,8],[10288,8],[10296,8],[10304,8],[10312,8],[10320,8],[10328,8],[10336,8],[10344,8],[10352,8],[10360,8]],[[4096,8],[4104,8],[4112,8],[4120,8],[4128,8],[4136,8],[4144,8],[4152,8],[4160,8],[4168,8],[4176,8],[4184,8],[4192,8],[4200,8],[4208,8],[4216,8],[6144,8],[6152,8],[6160,8],[6168,8],[6176,8],[6184,8],[6192,8],[6200,8],[6208,8],[6216,8],[6224,8],[6232,8],[6240,8],[6248,8],[6256,8],[6264,8]],[[12288,8],[12296,8],[12304,8],[12312,8],[12320,8],[12328,8],[12336,8],[12344,8],[12352,8],[12360,8],[12368,8],[12376,8],[12384,8],[12392,8],[12400,8],[12408,8],[14336,8],[14344,8],[14352,8],[14360,8],[14368,8],[14376,8],[14384,8],[14392,8],[14400,8],[14408,8],[14416,8],[14424,8],[14432,8],[14440,8],[14448,8],[14456,8]],[[144,8],[152,8],[128,8],[136,8],[176,8],[184,8],[160,8],[168,8],[208,8],[216,8],[192,8],[200,8],[240,8],[248,8],[224,8],[232,8],[2192,8],[2200,8],[2176,8],[2184,8],[2224,8],[2232,8],[2208,8],[2216,8],[2256,8],[2264,8],[2240,8],[2248,8],[2288,8],[2296,8],[2272,8],[2280,8]],[[8336,8],[8344,8],[8320,8],[8328,8],[8368,8],[8376,8],[8352,8],[8360,8],[8400,8],[8408,8],[8384,8],[8392,8],[8432,8],[8440,8],[8416,8],[8424,8],[10384,8],[10392,8],[10368,8],[10376,8],[10416,8],[10424,8],[10400,8],[10408,8],[10448,8],[10456,8],[10432,8],[10440,8],[10480,8],[10488,8],[10464,8],[10472,8]],[[4240,8],[4248,8],[4224,8],[4232,8],[4272,8],[4280,8],[4256,8],[4264,8],[4304,8],[4312,8],[4288,8],[4296,8],[4336,8],[4344,8],[4320,8],[4328,8],[6288,8],[6296,8],[6272,8],[6280,8],[6320,8],[6328,8],[6304,8],[6312,8],[6352,8],[6360,8],[6336,8],[6344,8],[6384,8],[6392,8],[6368,8],[6376,8]],[[12432,8],[12440,8],[12416,8],[12424,8],[12464,8],[12472,8],[12448,8],[12456,8],[12496,8],[12504,8],[12480,8],[12488,8],[12528,8],[12536,8],[12512,8],[12520,8],[14480,8],[14488,8],[14464,8],[14472,8],[14512,8],[14520,8],[14496,8],[14504,8],[14544,8],[14552,8],[14528,8],[14536,8],[14576,8],[14584,8],[14560,8],[14568,8]],[[288,8],[296,8],[304,8],[312,8],[256,8],[264,8],[272,8],[280,8],[352,8],[360,8],[368,8],[376,8],[320,8],[328,8],[336,8],[344,8],[2336,8],[2344,8],[2352,8],[2360,8],[2304,8],[2312,8],[2320,8],[2328,8],[2400,8],[2408,8],[2416,8],[2424,8],[2368,8],[2376,8],[2384,8],[2392,8]],[[8480,8],[8488,8],[8496,8],[8504,8],[8448,8],[8456,8],[8464,8],[8472,8],[8544,8],[8552,8],[8560,8],[8568,8],[8512,8],[8520,8],[8528,8],[8536,8],[10528,8],[10536,8],[10544,8],[10552,8],[10496,8],[10504,8],[10512,8],[10520,8],[10592,8],[10600,8],[10608,8],[10616,8],[10560,8],[10568,8],[10576,8],[10584,8]],[[4384,8],[4392,8],[4400,8],[4408,8],[4352,8],[4360,8],[4368,8],[4376,8],[4448,8],[4456,8],[4464,8],[4472,8],[4416,8],[4424,8],[4432,8],[4440,8],[6432,8],[6440,8],[6448,8],[6456,8],[6400,8],[6408,8],[6416,8],[6424,8],[6496,8],[6504,8],[6512,8],[6520,8],[6464,8],[6472,8],[6480,8],[6488,8]],[[12576,8],[12584,8],[12592,8],[12600,8],[12544,8],[12552,8],[12560,8],[12568,8],[12640,8],[12648,8],[12656,8],[12664,8],[12608,8],[12616,8],[12624,8],[12632,8],[14624,8],[14632,8],[14640,8],[14648,8],[14592,8],[14600,8],[14608,8],[14616,8],[14688,8],[14696,8],[14704,8],[14712,8],[14656,8],[14664,8],[14672,8],[14680,8]],[[432,8],[440,8],[416,8],[424,8],[400,8],[408,8],[384,8],[392,8],[496,8],[504,8],[480,8],[488,8],[464,8],[472,8],[448,8],[456,8],[2480,8],[2488,8],[2464,8],[2472,8],[2448,8],[2456,8],[2432,8],[2440,8],[2544,8],[2552,8],[2528,8],[2536,8],[2512,8],[2520,8],[2496,8],[2504,8]],[[8624,8],[8632,8],[8608,8],[8616,8],[8592,8],[8600,8],[8576,8],[8584,8],[8688,8],[8696,8],[8672,8],[8680,8],[8656,8],[8664,8],[8640,8],[8648,8],[10672,8],[10680,8],[10656,8],[10664,8],[10640,8],[10648,8],[10624,8],[10632,8],[10736,8],[10744,8],[10720,8],[10728,8],[10704,8],[10712,8],[10688,8],[10696,8]],[[4528,8],[4536,8],[4512,8],[4520,8],[4496,8],[4504,8],[4480,8],[4488,8],[4592,8],[4600,8],[4576,8],[4584,8],[4560,8],[4568,8],[4544,8],[4552,8],[6576,8],[6584,8],[6560,8],[6568,8],[6544,8],[6552,8],[6528,8],[6536,8],[6640,8],[6648,8],[6624,8],[6632,8],[6608,8],[6616,8],[6592,8],[6600,8]],[[12720,8],[12728,8],[12704,8],[12712,8],[12688,8],[12696,8],[12672,8],[12680,8],[12784,8],[12792,8],[12768,8],[12776,8],[12752,8],[12760,8],[12736,8],[12744,8],[14768,8],[14776,8],[14752,8],[14760,8],[14736,8],[14744,8],[14720,8],[14728,8],[14832,8],[14840,8],[14816,8],[14824,8],[14800,8],[14808,8],[14784,8],[14792,8]]]},{"name":"Stage 0: read A","buffer":"work","instr":"wgmma m64n32k16, A from shared (MN-major descriptor)","note":"tile t, plane u: two 1 KB swizzle atoms; layout 0","wavefronts":null,"ideal":null,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16]],[[8192,16],[8208,16],[8224,16],[8240,16],[8256,16],[8272,16],[8288,16],[8304,16]],[[9216,16],[9232,16],[9248,16],[9264,16],[9280,16],[9296,16],[9312,16],[9328,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[3072,16],[3088,16],[3104,16],[3120,16],[3136,16],[3152,16],[3168,16],[3184,16]],[[10240,16],[10256,16],[10272,16],[10288,16],[10304,16],[10320,16],[10336,16],[10352,16]],[[11264,16],[11280,16],[11296,16],[11312,16],[11328,16],[11344,16],[11360,16],[11376,16]],[[4096,16],[4112,16],[4128,16],[4144,16],[4160,16],[4176,16],[4192,16],[4208,16]],[[5120,16],[5136,16],[5152,16],[5168,16],[5184,16],[5200,16],[5216,16],[5232,16]],[[12288,16],[12304,16],[12320,16],[12336,16],[12352,16],[12368,16],[12384,16],[12400,16]],[[13312,16],[13328,16],[13344,16],[13360,16],[13376,16],[13392,16],[13408,16],[13424,16]],[[6144,16],[6160,16],[6176,16],[6192,16],[6208,16],[6224,16],[6240,16],[6256,16]],[[7168,16],[7184,16],[7200,16],[7216,16],[7232,16],[7248,16],[7264,16],[7280,16]],[[14336,16],[14352,16],[14368,16],[14384,16],[14400,16],[14416,16],[14432,16],[14448,16]],[[15360,16],[15376,16],[15392,16],[15408,16],[15424,16],[15440,16],[15456,16],[15472,16]]]},{"name":"Stage 0: write","buffer":"work","instr":"stmatrix.x4","note":"twiddle, then into layout 1","wavefronts":128,"ideal":128,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[8192,16],[8208,16],[8224,16],[8240,16],[8256,16],[8272,16],[8288,16],[8304,16]],[[10240,16],[10256,16],[10272,16],[10288,16],[10304,16],[10320,16],[10336,16],[10352,16]],[[4096,16],[4112,16],[4128,16],[4144,16],[4160,16],[4176,16],[4192,16],[4208,16]],[[6144,16],[6160,16],[6176,16],[6192,16],[6208,16],[6224,16],[6240,16],[6256,16]],[[12288,16],[12304,16],[12320,16],[12336,16],[12352,16],[12368,16],[12384,16],[12400,16]],[[14336,16],[14352,16],[14368,16],[14384,16],[14400,16],[14416,16],[14432,16],[14448,16]],[[144,16],[128,16],[176,16],[160,16],[208,16],[192,16],[240,16],[224,16]],[[2192,16],[2176,16],[2224,16],[2208,16],[2256,16],[2240,16],[2288,16],[2272,16]],[[8336,16],[8320,16],[8368,16],[8352,16],[8400,16],[8384,16],[8432,16],[8416,16]],[[10384,16],[10368,16],[10416,16],[10400,16],[10448,16],[10432,16],[10480,16],[10464,16]],[[4240,16],[4224,16],[4272,16],[4256,16],[4304,16],[4288,16],[4336,16],[4320,16]],[[6288,16],[6272,16],[6320,16],[6304,16],[6352,16],[6336,16],[6384,16],[6368,16]],[[12432,16],[12416,16],[12464,16],[12448,16],[12496,16],[12480,16],[12528,16],[12512,16]],[[14480,16],[14464,16],[14512,16],[14496,16],[14544,16],[14528,16],[14576,16],[14560,16]]]},{"name":"Stage 1: read A","buffer":"work","instr":"wgmma m64n32k16, A from shared (MN-major descriptor)","note":"tile t, plane u: two 1 KB swizzle atoms; layout 1","wavefronts":null,"ideal":null,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16]],[[8192,16],[8208,16],[8224,16],[8240,16],[8256,16],[8272,16],[8288,16],[8304,16]],[[9216,16],[9232,16],[9248,16],[9264,16],[9280,16],[9296,16],[9312,16],[9328,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[3072,16],[3088,16],[3104,16],[3120,16],[3136,16],[3152,16],[3168,16],[3184,16]],[[10240,16],[10256,16],[10272,16],[10288,16],[10304,16],[10320,16],[10336,16],[10352,16]],[[11264,16],[11280,16],[11296,16],[11312,16],[11328,16],[11344,16],[11360,16],[11376,16]],[[4096,16],[4112,16],[4128,16],[4144,16],[4160,16],[4176,16],[4192,16],[4208,16]],[[5120,16],[5136,16],[5152,16],[5168,16],[5184,16],[5200,16],[5216,16],[5232,16]],[[12288,16],[12304,16],[12320,16],[12336,16],[12352,16],[12368,16],[12384,16],[12400,16]],[[13312,16],[13328,16],[13344,16],[13360,16],[13376,16],[13392,16],[13408,16],[13424,16]],[[6144,16],[6160,16],[6176,16],[6192,16],[6208,16],[6224,16],[6240,16],[6256,16]],[[7168,16],[7184,16],[7200,16],[7216,16],[7232,16],[7248,16],[7264,16],[7280,16]],[[14336,16],[14352,16],[14368,16],[14384,16],[14400,16],[14416,16],[14432,16],[14448,16]],[[15360,16],[15376,16],[15392,16],[15408,16],[15424,16],[15440,16],[15456,16],[15472,16]]]},{"name":"Stage 1: write","buffer":"work","instr":"stmatrix.trans.x4","note":"twiddle, then into layout 2","wavefronts":128,"ideal":128,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[8192,16],[8208,16],[8224,16],[8240,16],[8256,16],[8272,16],[8288,16],[8304,16]],[[10240,16],[10256,16],[10272,16],[10288,16],[10304,16],[10320,16],[10336,16],[10352,16]],[[144,16],[128,16],[176,16],[160,16],[208,16],[192,16],[240,16],[224,16]],[[2192,16],[2176,16],[2224,16],[2208,16],[2256,16],[2240,16],[2288,16],[2272,16]],[[8336,16],[8320,16],[8368,16],[8352,16],[8400,16],[8384,16],[8432,16],[8416,16]],[[10384,16],[10368,16],[10416,16],[10400,16],[10448,16],[10432,16],[10480,16],[10464,16]],[[288,16],[304,16],[256,16],[272,16],[352,16],[368,16],[320,16],[336,16]],[[2336,16],[2352,16],[2304,16],[2320,16],[2400,16],[2416,16],[2368,16],[2384,16]],[[8480,16],[8496,16],[8448,16],[8464,16],[8544,16],[8560,16],[8512,16],[8528,16]],[[10528,16],[10544,16],[10496,16],[10512,16],[10592,16],[10608,16],[10560,16],[10576,16]],[[432,16],[416,16],[400,16],[384,16],[496,16],[480,16],[464,16],[448,16]],[[2480,16],[2464,16],[2448,16],[2432,16],[2544,16],[2528,16],[2512,16],[2496,16]],[[8624,16],[8608,16],[8592,16],[8576,16],[8688,16],[8672,16],[8656,16],[8640,16]],[[10672,16],[10656,16],[10640,16],[10624,16],[10736,16],[10720,16],[10704,16],[10688,16]]]},{"name":"Stage 2: read A","buffer":"work","instr":"wgmma m64n32k16, A from shared (MN-major descriptor)","note":"tile t, plane u: two 1 KB swizzle atoms; layout 2","wavefronts":null,"ideal":null,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16]],[[8192,16],[8208,16],[8224,16],[8240,16],[8256,16],[8272,16],[8288,16],[8304,16]],[[9216,16],[9232,16],[9248,16],[9264,16],[9280,16],[9296,16],[9312,16],[9328,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[3072,16],[3088,16],[3104,16],[3120,16],[3136,16],[3152,16],[3168,16],[3184,16]],[[10240,16],[10256,16],[10272,16],[10288,16],[10304,16],[10320,16],[10336,16],[10352,16]],[[11264,16],[11280,16],[11296,16],[11312,16],[11328,16],[11344,16],[11360,16],[11376,16]],[[4096,16],[4112,16],[4128,16],[4144,16],[4160,16],[4176,16],[4192,16],[4208,16]],[[5120,16],[5136,16],[5152,16],[5168,16],[5184,16],[5200,16],[5216,16],[5232,16]],[[12288,16],[12304,16],[12320,16],[12336,16],[12352,16],[12368,16],[12384,16],[12400,16]],[[13312,16],[13328,16],[13344,16],[13360,16],[13376,16],[13392,16],[13408,16],[13424,16]],[[6144,16],[6160,16],[6176,16],[6192,16],[6208,16],[6224,16],[6240,16],[6256,16]],[[7168,16],[7184,16],[7200,16],[7216,16],[7232,16],[7248,16],[7264,16],[7280,16]],[[14336,16],[14352,16],[14368,16],[14384,16],[14400,16],[14416,16],[14432,16],[14448,16]],[[15360,16],[15376,16],[15392,16],[15408,16],[15424,16],[15440,16],[15456,16],[15472,16]]]},{"name":"Stage 2: write","buffer":"staging out","instr":"st.shared.b32 (half2 re, im)","note":"natural order of k, for the TMA store","wavefronts":128,"ideal":128,"bytes":16384,"phases":[[[0,4],[288,4],[576,4],[864,4],[4,4],[292,4],[580,4],[868,4],[8,4],[296,4],[584,4],[872,4],[12,4],[300,4],[588,4],[876,4],[16,4],[304,4],[592,4],[880,4],[20,4],[308,4],[596,4],[884,4],[24,4],[312,4],[600,4],[888,4],[28,4],[316,4],[604,4],[892,4]],[[8192,4],[8480,4],[8768,4],[9056,4],[8196,4],[8484,4],[8772,4],[9060,4],[8200,4],[8488,4],[8776,4],[9064,4],[8204,4],[8492,4],[8780,4],[9068,4],[8208,4],[8496,4],[8784,4],[9072,4],[8212,4],[8500,4],[8788,4],[9076,4],[8216,4],[8504,4],[8792,4],[9080,4],[8220,4],[8508,4],[8796,4],[9084,4]],[[144,4],[432,4],[720,4],[1008,4],[148,4],[436,4],[724,4],[1012,4],[152,4],[440,4],[728,4],[1016,4],[156,4],[444,4],[732,4],[1020,4],[128,4],[416,4],[704,4],[992,4],[132,4],[420,4],[708,4],[996,4],[136,4],[424,4],[712,4],[1000,4],[140,4],[428,4],[716,4],[1004,4]],[[8336,4],[8624,4],[8912,4],[9200,4],[8340,4],[8628,4],[8916,4],[9204,4],[8344,4],[8632,4],[8920,4],[9208,4],[8348,4],[8636,4],[8924,4],[9212,4],[8320,4],[8608,4],[8896,4],[9184,4],[8324,4],[8612,4],[8900,4],[9188,4],[8328,4],[8616,4],[8904,4],[9192,4],[8332,4],[8620,4],[8908,4],[9196,4]],[[64,4],[352,4],[512,4],[800,4],[68,4],[356,4],[516,4],[804,4],[72,4],[360,4],[520,4],[808,4],[76,4],[364,4],[524,4],[812,4],[80,4],[368,4],[528,4],[816,4],[84,4],[372,4],[532,4],[820,4],[88,4],[376,4],[536,4],[824,4],[92,4],[380,4],[540,4],[828,4]],[[8256,4],[8544,4],[8704,4],[8992,4],[8260,4],[8548,4],[8708,4],[8996,4],[8264,4],[8552,4],[8712,4],[9000,4],[8268,4],[8556,4],[8716,4],[9004,4],[8272,4],[8560,4],[8720,4],[9008,4],[8276,4],[8564,4],[8724,4],[9012,4],[8280,4],[8568,4],[8728,4],[9016,4],[8284,4],[8572,4],[8732,4],[9020,4]],[[208,4],[496,4],[656,4],[944,4],[212,4],[500,4],[660,4],[948,4],[216,4],[504,4],[664,4],[952,4],[220,4],[508,4],[668,4],[956,4],[192,4],[480,4],[640,4],[928,4],[196,4],[484,4],[644,4],[932,4],[200,4],[488,4],[648,4],[936,4],[204,4],[492,4],[652,4],[940,4]],[[8400,4],[8688,4],[8848,4],[9136,4],[8404,4],[8692,4],[8852,4],[9140,4],[8408,4],[8696,4],[8856,4],[9144,4],[8412,4],[8700,4],[8860,4],[9148,4],[8384,4],[8672,4],[8832,4],[9120,4],[8388,4],[8676,4],[8836,4],[9124,4],[8392,4],[8680,4],[8840,4],[9128,4],[8396,4],[8684,4],[8844,4],[9132,4]],[[1024,4],[1312,4],[1600,4],[1888,4],[1028,4],[1316,4],[1604,4],[1892,4],[1032,4],[1320,4],[1608,4],[1896,4],[1036,4],[1324,4],[1612,4],[1900,4],[1040,4],[1328,4],[1616,4],[1904,4],[1044,4],[1332,4],[1620,4],[1908,4],[1048,4],[1336,4],[1624,4],[1912,4],[1052,4],[1340,4],[1628,4],[1916,4]],[[9216,4],[9504,4],[9792,4],[10080,4],[9220,4],[9508,4],[9796,4],[10084,4],[9224,4],[9512,4],[9800,4],[10088,4],[9228,4],[9516,4],[9804,4],[10092,4],[9232,4],[9520,4],[9808,4],[10096,4],[9236,4],[9524,4],[9812,4],[10100,4],[9240,4],[9528,4],[9816,4],[10104,4],[9244,4],[9532,4],[9820,4],[10108,4]],[[1168,4],[1456,4],[1744,4],[2032,4],[1172,4],[1460,4],[1748,4],[2036,4],[1176,4],[1464,4],[1752,4],[2040,4],[1180,4],[1468,4],[1756,4],[2044,4],[1152,4],[1440,4],[1728,4],[2016,4],[1156,4],[1444,4],[1732,4],[2020,4],[1160,4],[1448,4],[1736,4],[2024,4],[1164,4],[1452,4],[1740,4],[2028,4]],[[9360,4],[9648,4],[9936,4],[10224,4],[9364,4],[9652,4],[9940,4],[10228,4],[9368,4],[9656,4],[9944,4],[10232,4],[9372,4],[9660,4],[9948,4],[10236,4],[9344,4],[9632,4],[9920,4],[10208,4],[9348,4],[9636,4],[9924,4],[10212,4],[9352,4],[9640,4],[9928,4],[10216,4],[9356,4],[9644,4],[9932,4],[10220,4]],[[1088,4],[1376,4],[1536,4],[1824,4],[1092,4],[1380,4],[1540,4],[1828,4],[1096,4],[1384,4],[1544,4],[1832,4],[1100,4],[1388,4],[1548,4],[1836,4],[1104,4],[1392,4],[1552,4],[1840,4],[1108,4],[1396,4],[1556,4],[1844,4],[1112,4],[1400,4],[1560,4],[1848,4],[1116,4],[1404,4],[1564,4],[1852,4]],[[9280,4],[9568,4],[9728,4],[10016,4],[9284,4],[9572,4],[9732,4],[10020,4],[9288,4],[9576,4],[9736,4],[10024,4],[9292,4],[9580,4],[9740,4],[10028,4],[9296,4],[9584,4],[9744,4],[10032,4],[9300,4],[9588,4],[9748,4],[10036,4],[9304,4],[9592,4],[9752,4],[10040,4],[9308,4],[9596,4],[9756,4],[10044,4]],[[1232,4],[1520,4],[1680,4],[1968,4],[1236,4],[1524,4],[1684,4],[1972,4],[1240,4],[1528,4],[1688,4],[1976,4],[1244,4],[1532,4],[1692,4],[1980,4],[1216,4],[1504,4],[1664,4],[1952,4],[1220,4],[1508,4],[1668,4],[1956,4],[1224,4],[1512,4],[1672,4],[1960,4],[1228,4],[1516,4],[1676,4],[1964,4]],[[9424,4],[9712,4],[9872,4],[10160,4],[9428,4],[9716,4],[9876,4],[10164,4],[9432,4],[9720,4],[9880,4],[10168,4],[9436,4],[9724,4],[9884,4],[10172,4],[9408,4],[9696,4],[9856,4],[10144,4],[9412,4],[9700,4],[9860,4],[10148,4],[9416,4],[9704,4],[9864,4],[10152,4],[9420,4],[9708,4],[9868,4],[10156,4]]]},{"name":"Store","buffer":"staging out","instr":"TMA tensor store","note":"shared -> global, natural order","wavefronts":128,"ideal":128,"bytes":16384,"phases":[[[0,16],[16,16],[32,16],[48,16],[64,16],[80,16],[96,16],[112,16]],[[1024,16],[1040,16],[1056,16],[1072,16],[1088,16],[1104,16],[1120,16],[1136,16]],[[2048,16],[2064,16],[2080,16],[2096,16],[2112,16],[2128,16],[2144,16],[2160,16]],[[3072,16],[3088,16],[3104,16],[3120,16],[3136,16],[3152,16],[3168,16],[3184,16]],[[4096,16],[4112,16],[4128,16],[4144,16],[4160,16],[4176,16],[4192,16],[4208,16]],[[5120,16],[5136,16],[5152,16],[5168,16],[5184,16],[5200,16],[5216,16],[5232,16]],[[6144,16],[6160,16],[6176,16],[6192,16],[6208,16],[6224,16],[6240,16],[6256,16]],[[7168,16],[7184,16],[7200,16],[7216,16],[7232,16],[7248,16],[7264,16],[7280,16]],[[8192,16],[8208,16],[8224,16],[8240,16],[8256,16],[8272,16],[8288,16],[8304,16]],[[9216,16],[9232,16],[9248,16],[9264,16],[9280,16],[9296,16],[9312,16],[9328,16]],[[10240,16],[10256,16],[10272,16],[10288,16],[10304,16],[10320,16],[10336,16],[10352,16]],[[11264,16],[11280,16],[11296,16],[11312,16],[11328,16],[11344,16],[11360,16],[11376,16]],[[12288,16],[12304,16],[12320,16],[12336,16],[12352,16],[12368,16],[12384,16],[12400,16]],[[13312,16],[13328,16],[13344,16],[13360,16],[13376,16],[13392,16],[13408,16],[13424,16]],[[14336,16],[14352,16],[14368,16],[14384,16],[14400,16],[14416,16],[14432,16],[14448,16]],[[15360,16],[15376,16],[15392,16],[15408,16],[15424,16],[15440,16],[15456,16],[15472,16]]]}],"layouts":[[{"bit":"n0.0","slot":"m0"},{"bit":"n0.1","slot":"m1"},{"bit":"n0.2","slot":"m2"},{"bit":"n0.3","slot":"m3"},{"bit":"n1.0","slot":"m4"},{"bit":"n1.1","slot":"m5"},{"bit":"n1.2","slot":"t0"},{"bit":"n1.3","slot":"t1"}],[{"bit":"k0.0","slot":"m0"},{"bit":"k0.1","slot":"m1"},{"bit":"k0.2","slot":"m2"},{"bit":"k0.3","slot":"t0"},{"bit":"n0.0","slot":"m3"},{"bit":"n0.1","slot":"m4"},{"bit":"n0.2","slot":"m5"},{"bit":"n0.3","slot":"t1"}],[{"bit":"k1.0","slot":"m3"},{"bit":"k1.1","slot":"m4"},{"bit":"k1.2","slot":"m5"},{"bit":"k1.3","slot":"t0"},{"bit":"k0.0","slot":"m0"},{"bit":"k0.1","slot":"m1"},{"bit":"k0.2","slot":"m2"},{"bit":"k0.3","slot":"t1"}]],"staging_in":[5,6,7,8,9,10,11],"staging_out":[11,9,10,5,6,7,8],"out_dims":[[11],[9,10],[5,6,7,8]],"options":["stmatrix","stmatrix.trans","st.b32"],"errors":{"exact":4.267197784607929e-15,"f16":0.0003543024632090904}};
+{
+  const SIZES = {
+    4096: {F, plane: 8192, tiles: 4, note: `From <code>py/dataflow_model.py</code>: one signal (16 KB), one consumer warpgroup. Data stay planar (RE plane, IM plane) between the stages; each stage writes the layout the next one reads, so the output lands in natural order. A random signal moved through every address below: relative error ${fmt(F.errors.exact, 1)} exact, ${fmt(F.errors.f16, 1)} with f16 storage. Slider: the first 16 instructions of warps 0 and 1.`},
+    16384: {F: F16, plane: 32768, tiles: 16, note: `From <code>py/dataflow16k.py</code>: one signal (64 KB), two consumer warpgroups. Radix 4 is fused into the planarize pass; the four 4096-point FFTs run as one GEMM of 1024 rows (16 tiles), and the last stage writes X[r + 4k′] in natural order. A random signal moved through every address: relative error ${fmt(F16.errors.exact, 1)} exact, ${fmt(F16.errors.f16, 1)} with f16 storage (floor ${fmt(F16.errors.floor, 1)}). Slider: the instructions of warp 0 in tile 0 (every other warp and tile is an XOR-translate with the same banks).`}
+  };
+  let size = 16384, cur = 0, ph = 0;
+  const S = () => SIZES[size], steps = () => S().F.steps;
+  const plain = {'Load': 'TMA writes the signal into staging, 128 B per line',
+    'Planarize: read': 'each lane reads 4 consecutive complex values (16 B)',
+    'Planarize: write': 'each lane writes 4 re or 4 im halves (8 B) into layout 0',
+    'Store': 'TMA reads staging out, 128 B per line'};
+  const box = document.getElementById('rwsteps');
+  const firstWrite = () => steps().findIndex(st => st.name.startsWith('Stage 0: write'));
+  function buttons() {
+    box.innerHTML = steps().map((st, i) => `<button data-i="${i}" aria-pressed="${i === cur}">${st.name.replace('Radix 4 + planarize', 'Radix 4')}</button>`).join('');
+  }
+  box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cur = +b.dataset.i; ph = 0; upd(); });
+  [[16384, 'rw16k'], [4096, 'rw4k']].forEach(([n, id]) => document.getElementById(id).addEventListener('click', () => {
+    size = n; cur = firstWrite(); ph = 0;
+    document.getElementById('rw16k').setAttribute('aria-pressed', String(n === 16384));
+    document.getElementById('rw4k').setAttribute('aria-pressed', String(n === 4096));
+    buttons(); upd();
+  }));
+  const sl = document.getElementById('rwphase');
+  sl.addEventListener('input', () => { ph = +sl.value; draw(); });
+  document.getElementById('rwprev').addEventListener('click', () => { ph = (ph + nPh() - 1) % nPh(); draw(); });
+  document.getElementById('rwnext').addEventListener('click', () => { ph = (ph + 1) % nPh(); draw(); });
+  const isRead = st => st.name.includes('read A');
+  // wgmma reads: one phase per (tile, plane) = 2 swizzle atoms = 2 KB
+  const readPhases = () => { const out = []; for (let t = 0; t < S().tiles; t++) for (let u = 0; u < 2; u++) { const a = []; for (let o = 0; o < 2048; o += 16) a.push([u * S().plane + t * 2048 + o, 16]); out.push(a); } return out; };
+  const phases = () => isRead(steps()[cur]) ? readPhases() : steps()[cur].phases;
+  const nPh = () => phases().length;
+  function phLabel(st, k) {
+    const n = st.name;
+    if (isRead(st)) return `tile ${k >> 1}, ${k & 1 ? 'IM' : 'RE'} plane: one k16 step of wgmma`;
+    if (n === 'Load' || n === 'Store') return `lines ${8 * k}–${8 * k + 7}`;
+    if (n === 'Planarize: read') return `instruction ${k}: n = ${128 * k} … ${128 * k + 127}`;
+    if (n === 'Planarize: write') return `instruction ${k >> 1}, ${k & 1 ? 'IM' : 'RE'} plane`;
+    if (n === 'Radix 4 + planarize: read') return `quarter n₃ = ${k}: lane L reads n′ = 4L … 4L + 3`;
+    if (n === 'Radix 4 + planarize: write') return `n′ = 4L + ${k >> 1}, ${k & 1 ? 'IM' : 'RE'} plane: r = 0…3 per lane`;
+    const rows = (k >> 2) & 1 ? '8–15' : '0–7';
+    if (n === 'Stage 2: write') return `warp ${k >> 3}, rows ${rows}, c = ${((k >> 1) & 1) ? 8 : 0} + 2q + ${k & 1}: 32 lanes, (re, im)`;
+    if (st.instr.startsWith('st.b32')) return `warp 0, rows ${rows}, ${(k >> 1) & 1 ? 'IM' : 'RE'}, c = ${(k & 1) * 8} + 2q, +1: 32 lanes`;
+    return `warp ${k >> 3}, rows ${rows}, ${(k >> 1) & 1 ? 'IM' : 'RE'}, c ${k & 1 ? '8–15' : '0–7'}: one 8×8 matrix`;
+  }
+  function upd() {
+    box.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === cur)));
+    document.getElementById('rwnote').innerHTML = S().note;
+    const st = steps()[cur];
+    sl.max = nPh() - 1; sl.value = ph;
+    const wf = st.wavefronts == null ? 'conflict-free by construction (hardware swizzle atom)' : `${st.wavefronts} for ${st.ideal} ideal (${(st.bytes / 1024).toFixed(0)} KB)`;
+    const instr = st.instr === 'st.b32' ? 'st.shared.b32 (pairs c, c + 1)' : st.instr;
+    const rows = [['Buffer', st.buffer], ['Instruction', instr], ['What', plain[st.name] || st.note], ['Wavefronts, whole step', wf]];
+    document.getElementById('rwfacts').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+    const m = st.name.match(/Stage (\d): (read|write)/);
+    const li = m ? (m[2] === 'read' ? +m[1] : +m[1] + 1) : -1;
+    const FF = S().F;
+    let lt = '';
+    if (li >= 0 && li <= 2) {
+      const L = FF.layouts[li];
+      lt = `<p class="note" style="margin:0 0 6px">${m[2] === 'read' ? 'Reads' : 'Writes into'} layout ${li}: where each row bit goes (m = row in the 64-row tile, t = tile). Plane, a / 8 and a % 8 pick the atom and its 128 B line; the 16 B chunk is XORed with a % 8.</p><div class="scroll"><table class="lt"><thead><tr><th>bit</th>${L.map(r => `<td>${r.bit}</td>`).join('')}</tr></thead><tbody><tr><th>slot</th>${L.map(r => `<td>${r.slot}</td>`).join('')}</tr></tbody></table></div>`;
+    } else if (li === 3 || st.name === 'Store') {
+      lt = `<p class="note" style="margin:0">TMA store box (staging out): dim 0 = one 128 B line (k bits 0–4), then ${FF.out_dims.map(d => 'k bits ' + d[0] + (d.length > 1 ? '–' + d[d.length - 1] : '')).join(', then ')}.</p>`;
+    }
+    document.getElementById('rwlayout').innerHTML = lt;
+    draw();
+  }
+  const cv = document.getElementById('rwcv');
+  function draw() {
+    const st = steps()[cur], P = phases();
+    ph = Math.min(ph, P.length - 1); sl.value = ph;
+    document.getElementById('rwphlabel').textContent = `${ph + 1} / ${P.length}: ${phLabel(st, ph)}`;
+    const lines = 2 * S().plane / 128;
+    cv.parentElement.style.height = Math.round(Math.min(760, Math.max(480, lines * 1.5))) + 'px';
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const top = 18, left = 44, cw = (W - left - 4) / 32, rh = (H - top - 4) / lines;
+    g.fillStyle = col('--bg'); g.fillRect(0, 0, W, H);
+    g.font = '12px "Hanken Grotesk", sans-serif'; g.fillStyle = col('--mute'); g.textAlign = 'center';
+    for (let b = 0; b < 32; b += 4) g.fillText('b' + b, left + (b + 2) * cw, 13);
+    g.textAlign = 'right';
+    const work = st.buffer === 'work', step = lines / 8;
+    for (let l = 0; l < lines; l += step) g.fillText(work ? (l < lines / 2 ? 'RE' : 'IM') + ' t' + ((l % (lines / 2)) >> 4) : 'L' + l, left - 4, top + (l + step / 2) * rh + 4);
+    g.fillStyle = '#0f3358';
+    const ch = Math.max(rh - (rh > 2 ? 0.6 : 0.2), 0.6);
+    for (let l = 0; l < lines; l++) for (let b = 0; b < 32; b++) g.fillRect(left + b * cw + 0.5, top + l * rh, cw - 1, ch);
+    // small rows (16K: 512 lines): the touched words are drawn taller and their lines marked in the margin
+    const fill = (acc, color, hmin, mark) => { g.fillStyle = color; for (const [a, n] of acc) for (let w = a >> 2; w <= (a + n - 1) >> 2; w++) { const l = w >> 5, b = w & 31, hh = Math.max(ch, hmin);
+      g.fillRect(left + b * cw + 0.5, top + l * rh + ch / 2 - hh / 2, cw - 1, hh); if (mark) g.fillRect(left - 9, top + l * rh + ch / 2 - hh / 2, 6, hh); } };
+    for (let k = 0; k < ph; k++) fill(P[k], '#2b6aa3', rh < 2 ? 2 : 1.2, false);
+    fill(P[ph], col('--pink'), rh < 2 ? 4 : 1.2, rh < 2);
+    if (!isRead(st)) {
+      const banks = {}; for (const [a, n] of P[ph]) for (let w = a >> 2; w <= (a + n - 1) >> 2; w++) (banks[w & 31] = banks[w & 31] || new Set()).add(w);
+      const ideal = Math.ceil(P[ph].reduce((s, [, n]) => s + n, 0) / 128), worst = Math.max(...Object.values(banks).map(x => x.size));
+      if (worst > ideal) { g.fillStyle = col('--yel'); for (const [b, set] of Object.entries(banks)) if (set.size > ideal) g.fillRect(left + b * cw, 2, cw, 4); }
+    }
+    g.strokeStyle = col('--line'); g.lineWidth = 1;
+    for (let l = step; l < lines; l += step) { g.beginPath(); g.moveTo(left, top + l * rh); g.lineTo(W - 4, top + l * rh); g.stroke(); }
+  }
+  new ResizeObserver(draw).observe(cv);
+  cur = firstWrite(); buttons(); upd();
+}
+// restore the last selection
+try { const v = JSON.parse(localStorage.getItem('r16sel')); if (v) { sel = v[0]; stageSel = v[1]; } } catch (e) {}
+setSel(sel, stageSel);
+}
+</script>
+</body></html>

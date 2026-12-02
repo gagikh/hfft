@@ -1,0 +1,207 @@
+\chapter{Programming the Hopper features}
+\label{ch:hopper}
+
+This chapter is for readers who know CUDA (threads, blocks, shared memory, \code{\_\_syncthreads})
+but not the Hopper-specific machinery. Each section ends with the helper in
+\file{src/fft\_common.cuh} that wraps it. The authoritative references are the PTX ISA manual
+(sections on \code{wgmma}, \code{cp.async.bulk}, \code{mbarrier}, \code{setmaxnreg}, clusters) and the
+H100 architecture white paper.
+
+Chapter~\ref{ch:arch} describes the hardware; this chapter shows how the code programs it. A
+16384-point half-precision signal is 64\,KB, so one block holds two of them (the ring) plus a 64\,KB
+work buffer: $3\times64+4 = 196$\,KB, which leaves no room for a second block on the SM. All our
+kernels therefore run one block per SM.
+
+\section{Shared memory banks}
+\label{sec:banks}
+Shared memory has 32 banks of 4 bytes; consecutive 4-byte words go to consecutive banks. A warp
+access is served in \emph{wavefronts}: all accesses of one wavefront must hit different banks (or
+the same word). A 16-byte access per thread (\code{ld.shared.v4}) is served as four quarter-warps of
+8 threads, so a conflict-free 16-byte warp access costs 4 wavefronts, an 8-byte one 2, a 4-byte
+one 1. Two threads of a quarter-warp that hit the same bank with different words double the cost.
+The Python models count wavefronts for every access of the design (Chapter~\ref{ch:models}); every
+access in our kernels is at its minimum.
+
+\section{The 128-byte swizzle}
+\label{sec:swizzle}
+TMA and \wgmma both understand the same shared-memory layout: rows of 128\,B, grouped in
+\emph{atoms} of 8 rows (1024\,B), in which the 16-byte chunk $c$ of row $r$ is stored at chunk
+position $c \oplus (r \bmod 8)$. The XOR spreads a column of chunks over all 8 chunk positions,
+i.e.\ over all 32 banks, so both row and column accesses are conflict free. Every buffer that TMA
+or \wgmma touches must start at a 1024\,B boundary; dynamic shared memory is only 16\,B aligned, so
+the kernels align it by hand (\code{aligned\_smem()}, with 1024\,B of slack in the allocation).
+The address helpers \code{load\_offset()}, \code{store\_offset()}, \code{work\_offset()} and
+\code{k\_major\_offset()} all end with this XOR.
+
+\section{wgmma: warpgroup matrix multiply}
+\label{sec:wgmma}
+\code{wgmma.mma\_async} is issued by all 128 threads of a warpgroup and computes
+$D \leftarrow A\,B + D$ (or $A\,B$) on the tensor cores. We use one shape:
+\begin{center}
+\code{wgmma.mma\_async.sync.aligned.m64n32k16.f32.f16.f16}:\quad
+$A$: $64\times16$ half,\ $B$: $16\times32$ half,\ $D$: $64\times32$ f32.
+\end{center}
+That is $2\cdot64\cdot32\cdot16 = 65\,536$ flops per instruction. Properties that matter:
+\begin{itemize}
+\item \emph{Operands from shared memory.} $A$ and $B$ are described by 64-bit \emph{matrix
+  descriptors} (start address, two strides, swizzle mode); the tensor core reads them itself, through
+  the async proxy. Our $A$ is the work buffer, our $B$ the DFT matrix.
+\item \emph{Major-ness.} An operand is K-major (the $K$ values of a row are contiguous) or MN-major
+  (the $M$, or $N$, values of a column are contiguous). Our $A$ is MN-major: the 64 rows of a tile
+  are contiguous (128\,B of half values) for each of the 16 $K$ columns; our $B$ is K-major. For
+  MN-major $A$ with the 128\,B swizzle the stride that matters is the \emph{stride byte offset}
+  (SBO) between 8-row groups, 1024\,B; the leading byte offset is ignored.
+\item \emph{Asynchronous.} The instruction returns before the result is ready. The protocol is:
+  \code{wgmma.fence} (registers and shared memory written before are visible), the
+  \code{wgmma.mma\_async} instructions, \code{wgmma.commit\_group}, and
+  \code{wgmma.wait\_group 0} before the accumulators are read.
+\item \emph{Accumulator layout.} $D$ lives in registers, 16 floats per thread for $N=32$. Warp $w$
+  of the warpgroup holds rows $16w\ldots16w+15$; register $i$ of lane $\ell$ holds row
+  $16w + \lfloor\ell/4\rfloor + 8\,(\lfloor i/2\rfloor \bmod 2)$ and column
+  $8\lfloor i/4\rfloor + 2(\ell\bmod4) + (i\bmod 2)$. In our stages columns 0--15 are the real parts
+  and 16--31 the imaginary parts of the 16 outputs $c$, so register $i<8$ holds $\Re X_c$ and $i+8$
+  holds $\Im X_c$ of the same $c$; a thread owns the outputs $c = 2q, 2q{+}1, 2q{+}8, 2q{+}9$,
+  $q=\ell \bmod 4$, of two rows.
+\end{itemize}
+Helpers: \code{make\_desc()}, \code{wgmma\_fence()}, \code{wgmma\_mn()}, \code{wgmma\_commit()},
+\code{wgmma\_wait0()}, \code{stage\_mma()}.
+
+\section{TMA: the tensor memory accelerator}
+\label{sec:tma}
+TMA copies a multi-dimensional \emph{box} between global and shared memory with one instruction
+issued by one thread. The box is described by a \emph{tensor map} (\code{CUtensorMap}, 128 bytes),
+made on the host with the driver function \code{cuTensorMapEncodeTiled}: element type, up to 5
+dimensions (sizes), the byte strides of dimensions 1--4 (dimension 0 is contiguous), the box size
+per dimension and the swizzle. The map is passed to the kernel as a \code{\_\_grid\_constant\_\_}
+parameter. Two facts we use heavily:
+\begin{itemize}
+\item The strides may be in any order: a dimension can be ``inside'' another. With 4--5 dimensions
+  a box can therefore gather or scatter a signal in a permuted order; our stores write the result,
+  which the last stage leaves in a permuted order in shared memory, to global memory in natural
+  order.
+\item A load completes on an \emph{mbarrier} by counting bytes (``complete\_tx''); a store belongs
+  to a \emph{bulk group}: \code{cp.async.bulk.commit\_group} closes the group,
+  \code{cp.async.bulk.wait\_group.read N} waits until all but the newest $N$ groups have
+  \emph{read} their shared memory (the buffer may be reused), \code{wait\_group N} until they have
+  completed (the data are in global memory).
+\end{itemize}
+Helpers: \code{make\_tensor\_map()} (\file{include/tensor\_map.hpp}; it looks the driver function up
+through the runtime, so nothing links \code{libcuda}), \code{tma\_load\_3d()}, \code{tma\_store\_5d()},
+\code{bulk\_commit()}, \code{bulk\_wait\_read<N>()}, \code{bulk\_wait<N>()}.
+
+\section{mbarriers}
+\label{sec:mbar}
+An mbarrier is a 64-bit object in shared memory that counts \emph{arrivals} and
+\emph{transaction bytes}. It is initialized with an expected arrival count. A \emph{phase} completes
+when all expected arrivals have happened and the transaction count is back at zero; then the
+barrier starts the next phase with the same expected count. Operations:
+\begin{itemize}
+\item \code{mbarrier.arrive}: one arrival;
+\item \code{mbarrier.arrive.expect\_tx} $b$: one arrival, and $b$ more bytes expected (TMA loads
+  subtract them when they land; the count may be negative for a while);
+\item \code{mbarrier.try\_wait.parity} $p$: true once the phase with parity $p$ has completed, i.e.\
+  while the current phase's parity differs from $p$.
+\end{itemize}
+Waiting by parity needs no counter in the barrier, only one in the waiting code: the $i$-th use of a
+barrier waits with parity $i \bmod 2$. A fresh barrier is in phase 0, so waiting with parity 1
+passes at once; this is how a producer's first wait on an \emph{empty} barrier passes before any
+consumer has arrived: \code{mbar\_wait(\&empty[s], ((i >> 1) \& 1) \^{} 1)}. Parity is a single
+bit: a waiter that falls two phases behind cannot tell, which the protocols must rule out (the
+Python models check it).
+Helpers: \code{mbar\_init()}, \code{mbar\_arrive()}, \code{mbar\_arrive\_expect\_tx()},
+\code{mbar\_wait()}.
+
+\section{The async proxy and its fence}
+\label{sec:proxy}
+TMA and \wgmma access shared memory through the \emph{async proxy}; ordinary loads and stores go
+through the \emph{generic proxy}. Writes made with ordinary stores are not guaranteed to be seen by
+a later \wgmma or TMA store, even after a barrier, unless the writing threads execute
+\code{fence.proxy.async.shared::cta} after their writes and before the barrier. Every stage of our
+kernels ends with
+\begin{lstlisting}
+stage0(d, work_addr, g, warp, lane);   // ordinary stores into the work buffer
+fence_proxy_async();                   // make them visible to the async proxy
+consumer_sync();                       // ... and to the other warpgroup
+\end{lstlisting}
+Forgetting the fence gives wrong results only sometimes, which is why it is in every stage
+whether or not a test has failed without it.
+
+\section{Named barriers}
+\code{\_\_syncthreads()} is barrier 0 and waits for all threads of the block, including the
+producer, which is busy in its own loop. The consumers synchronize among themselves with named
+barrier 1: \code{bar.sync 1, 256} (\code{consumer\_sync()}).
+
+\section{Warp specialization and the register handover}
+\label{sec:setmaxnreg}
+Our blocks have one producer warpgroup, which needs few registers, and two consumer warpgroups,
+which need many: each consumer thread holds $8\times16=128$ accumulator floats. The kernel is
+compiled for 168 registers per thread ($384\times168 = 64\,512$ of 65\,536) and the warpgroups then
+trade: the producer executes \code{setmaxnreg.dec 40}, the consumers \code{setmaxnreg.inc 232}
+($128\cdot40 + 256\cdot232 = 64\,512$). Two conditions must hold, and the code checks both:
+\begin{itemize}
+\item the kernel must be compiled to exactly 168 registers (\code{prepare()} compares
+  \code{cudaFuncAttributes::numRegs} with \code{HANDOVER\_REGS} and throws otherwise);
+\item the kernel must be compiled \emph{without} relocatable device code: with \code{-rdc=true}
+  ptxas silently ignores \code{setmaxnreg} (warning C7504). This is why the kernels live in their
+  own library \code{hfft\_wgmma} with separable compilation off (Chapter~\ref{ch:repo}).
+\end{itemize}
+
+\section{Thread block clusters and distributed shared memory}
+A kernel declared with \code{\_\_cluster\_dims\_\_(2,1,1)} is launched in clusters of two
+consecutive blocks, co-scheduled on two SMs of one GPC. Inside the kernel:
+\begin{itemize}
+\item \code{\%cluster\_ctarank} is the block's rank in its cluster (\code{cluster\_rank()});
+\item \code{mapa.shared::cluster} turns a local shared-memory address into the address of the same
+  location in the peer block (\code{mapa()}); \code{st.shared::cluster} stores there
+  (\code{st\_cluster\_b32()}, \code{st\_cluster\_v2()});
+\item an mbarrier in the peer can be arrived on remotely with release semantics at cluster scope,
+  \code{mbarrier.arrive.release.cluster.shared::cluster} (\code{mbar\_arrive\_remote()}): the
+  arrival is ordered after the arriving thread's earlier writes, including remote ones; the waiter
+  uses \code{try\_wait.parity.acquire.cluster} (\code{mbar\_wait\_cluster()});
+\item \code{barrier.cluster.arrive/wait} synchronizes all threads of all blocks of the cluster
+  (\code{cluster\_barrier()}). A block must not exit while its peer may still write into its
+  shared memory or arrive on its barriers, so every cluster kernel ends with this barrier.
+\end{itemize}
+Remote stores are much slower than local ones: we measured about 19\Bpc per SM, against
+58--80\Bpc locally (Chapter~\ref{ch:lessons}).
+
+Section~\ref{sec:dsmem} walks through a remote store and its signal in our code, step by step.
+
+\section{Persistent kernels}
+\label{sec:persistent}
+A persistent kernel is not a Hopper feature but a way of organizing the grid.
+
+\paragraph{The usual way.} One block per work item. Here the work items are the signals of the
+batch (the separate FFTs of one call, Chapter~\ref{ch:words}): a batch of 4096 signals gives 4096
+blocks, each doing one 16384-point FFT. The GPU runs as
+many blocks as fit (here one per SM, 132), and when a block finishes, a new one starts on the free
+SM. Every block starts from nothing: it initializes its barriers, builds the DFT matrix, loads its
+signal and only then computes. While it loads, the SM's tensor cores wait, and while it computes,
+the memory system has nothing to do for it.
+
+\paragraph{The persistent way.} Launch only as many blocks as can run at once (one per SM: 132),
+and let each block loop over many items:
+\begin{lstlisting}
+for (auto i = 0;; ++i) {
+    const auto signal = int(blockIdx.x) + i * int(gridDim.x);   // 0, 132, 264, ... for block 0
+    if (signal >= batch) break;
+    ...                                                           // transform this signal
+}
+\end{lstlisting}
+With 4096 signals each block does about 31. The block stays on its SM for the whole kernel, which
+makes three things possible:
+\begin{itemize}
+\item set-up happens once per block, not once per signal (barriers, the DFT matrix in shared memory,
+  the register handover);
+\item the producer loads signal $i{+}1$ into the second slot while the consumers compute signal $i$,
+  and the TMA store of signal $i{-}1$ runs at the same time, so loading, computing and storing
+  overlap \emph{inside one block} (Figure~\ref{fig:timeline16k}); with one block per signal there is
+  no ``next signal'' to load;
+\item there are no block launches and no partly empty last wave of blocks.
+\end{itemize}
+In our 16384-point kernel this, together with the warp specialization, took the throughput from
+about 300 to 1380\,GB/s; the later optimizations of the stages built on it.
+
+\paragraph{With clusters.} The same idea, with a cluster as the unit: the 32768-point kernel launches
+as many 2-block clusters as fit at once (\code{fft32k\_t::clusters()}), and cluster $c$ does signals
+$c, c+\text{clusters}, \ldots$ The 65536-point pass 1 loops over items the same way.

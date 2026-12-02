@@ -1,0 +1,69 @@
+% hfft: the implementation guide. Build: cd docs/guide && latexmk (see README.md).
+\documentclass[11pt,a4paper,oneside]{report}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{array,booktabs,longtable,tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{xspace}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\titleformat{\chapter}[hang]{\Huge\bfseries}{\thechapter}{0.6em}{}
+\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
+
+\graphicspath{{figures/}}
+\setlist{itemsep=1pt,topsep=3pt}
+
+\definecolor{kw}{HTML}{1f4e79}
+\definecolor{cm}{HTML}{6a737d}
+\definecolor{st}{HTML}{a31515}
+\definecolor{bg}{HTML}{f7f7f7}
+\lstdefinelanguage{cuda}[]{C++}{
+  morekeywords={__global__,__device__,__forceinline__,__shared__,__launch_bounds__,__cluster_dims__,
+    __grid_constant__,__restrict__,constexpr,auto,uint32_t,uint64_t,uint8_t,half2,uint4,cf_t,
+    asm,volatile,size_t},
+}
+\lstset{language=cuda,basicstyle=\ttfamily\footnotesize,keywordstyle=\color{kw}\bfseries,
+  commentstyle=\color{cm}\itshape,stringstyle=\color{st},backgroundcolor=\color{bg},frame=single,
+  rulecolor=\color{black!15},columns=fullflexible,keepspaces=true,showstringspaces=false,
+  breaklines=true,xleftmargin=2pt,xrightmargin=2pt,aboveskip=6pt,belowskip=6pt,tabsize=4}
+\lstdefinestyle{py}{language=Python}
+\lstdefinestyle{sh}{language=bash}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\file}[1]{\texttt{#1}}
+\newcommand{\wgmma}{\texttt{wgmma}\xspace}
+\newcommand{\cufft}{cuFFT\xspace}
+\newcommand{\Bpc}{\,B/clock\xspace}
+\newenvironment{note}{\par\smallskip\noindent\begin{minipage}{\linewidth}\small\itshape
+  \textbf{Note.}~}{\end{minipage}\par\smallskip}
+
+\title{\textbf{hfft: half-precision FFTs on Hopper tensor cores}\\[4pt]
+  \Large Implementation guide}
+\author{}
+\date{Repository \url{https://github.com/gagikh/hfft}, December 2026}
+
+\sloppy\emergencystretch=3em
+\begin{document}
+\maketitle
+\tableofcontents
+
+\input{chapters/intro}
+\input{chapters/words}
+\input{chapters/arch}
+\input{chapters/hopper}
+\input{chapters/fft}
+\input{chapters/repo}
+\input{chapters/common}
+\input{chapters/k16}
+\input{chapters/k32}
+\input{chapters/k64}
+\input{chapters/models}
+\input{chapters/testing}
+\input{chapters/lessons}
+
+\end{document}

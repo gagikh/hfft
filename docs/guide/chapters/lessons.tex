@@ -1,0 +1,93 @@
+\chapter{Lessons, pitfalls and how to extend}
+\label{ch:lessons}
+
+\section{Things that went wrong, and the rule we keep since}
+\begin{description}
+\item[Register spills next to the accumulators.] 128 live accumulator registers per thread leave
+  little room. The compiler hoisted address computations above the \wgmma wait and spilled.
+  \emph{Rule}: compute addresses as one base per thread XOR compile-time constants
+  (Chapter~\ref{ch:common}); where the compiler still hoists, an empty \code{asm volatile} that
+  ``changes'' the inputs pins the computation after the wait (\code{stage2()}). Check the ptxas
+  report (\code{-Xptxas -v}): 168 registers, 0 bytes spill.
+\item[Clock stamps changed the code.] Adding \code{clock64()} stamps raised the throughput from 1380
+  to 1770\,GB/s, because they acted as scheduling barriers and cut the spill from 92 to 24 bytes.
+  \emph{Rule}: phase tables explain time; throughput is always measured without stamps.
+\item[\code{setmaxnreg} silently ignored.] With relocatable device code ptxas drops it (warning
+  C7504) and the consumers run with 168 registers. \emph{Rule}: kernels go into \code{hfft\_wgmma}
+  (no RDC), and \code{prepare()} checks the register count at start-up.
+\item[Missing proxy fence.] Ordinary stores read by \wgmma or a TMA store need
+  \code{fence.proxy.async} before the barrier, including the peer's remote stores (the reader fences
+  after its wait). The failure is intermittent; the fence is in every stage.
+\item[mbarrier parity.] Parity is one bit; a waiter two phases behind passes wrongly. \emph{Rule}:
+  every protocol is checked with the random-interleaving model and its mutations before it is coded.
+\item[Exiting a cluster early.] A block that exits while its peer still writes into it or arrives
+  on its barriers faults or hangs. \emph{Rule}: end every cluster kernel with a cluster barrier,
+  for all threads, producer included (the producer does not \code{return} early there).
+\item[Partial-sector stores.] Writing 16\,B of each 32\,B sector costs a read-modify-write in DRAM
+  (ECC): 1264\,GB/s with \code{st.global.v4}, 674\,GB/s as TMA rows of 16\,B, against
+  2700--2830\,GB/s for whole lines. \emph{Rule}: stage the output in shared memory in an order that
+  makes the TMA store write whole lines.
+\item[Remote stores are slow.] About 19\Bpc per SM one way, about 4\Bpc when four blocks write into
+  each other; remote traffic interleaved with compute slows both SMs. \emph{Rule}: send in bursts,
+  as little as possible, and measure before designing around the cluster network.
+\item[TMA strided store with swizzle crashed.] The probe of a strided store with the 128\,B swizzle
+  gave an illegal-address error; that combination is not used (and excluded from the test).
+\item[Qt moc and \code{signals}.] \code{signals} is a Qt keyword; a variable of that name in a Qt
+  test file breaks moc. The tests say \code{data} or \code{tensor}.
+\item[Plain \code{target\_link\_libraries} vs keyword form.] CMake refuses to mix them on one target;
+  the build branches on whether \code{hfft} has sources (Chapter~\ref{ch:repo}).
+\end{description}
+
+\section{Coding style}
+The code follows one style: \code{auto} wherever the type is clear; constants on the left of
+comparisons (\code{if (cudaSuccess != err)}); bit operations for power-of-two index arithmetic
+(\code{tid >> 7}, \code{tid \& 127}); comments that say \emph{why}, including for every recurrence and
+every barrier; host errors through \code{CUDA\_CHECK} (a \code{cv::Exception} with the call, file and
+line).
+
+\section{Adding a size or a kernel: a checklist}
+\begin{enumerate}
+\item Write the decomposition (Chapter~\ref{ch:fft}) and check it in a Python model against
+  \code{numpy.fft}.
+\item Model the data movement: loads, layouts, stores; count the bank wavefronts of every access;
+  push $0..N-1$ through the design end to end.
+\item Model the synchronization with the mbarrier simulator; run the random interleavings and the
+  mutations.
+\item Probe any hardware feature you have not used before with a small kernel and a test.
+\item Write the kernel as \file{src/<name>\_wgmma.cu} with an API header; reuse
+  \file{fft\_common.cuh}; give it a debug dump and clock stamps.
+\item Check registers and spills (168, 0 bytes) before running it.
+\item Test step by step (debug dumps), then end to end against \cufft Z2Z, then time it with the
+  cool-down protocol against \cufft in half precision.
+\item Record the result, including designs that lost, with their numbers.
+\end{enumerate}
+
+\section{Side note: a more flexible batch layout}
+\label{sec:sidenote}
+hfft is a batched library by design: a 16384-point signal is transformed by one SM, a 32768-point
+signal by a thread block cluster of two, a 65536-point signal by four blocks in pass 1, and the GPU is
+filled by many signals side by side. It is made for large batches (thousands of signals); with a
+batch of 1 only one SM (two, four) would work.
+
+The batch layout is the simplest one: consecutive signals, distance $N$ (Section~\ref{sec:batchlimits}).
+A user who needs another fixed distance $D$ between signals (\cufft's \code{idist}/\code{odist}, e.g.\
+padded rows of a 2-D array) can add it without touching the FFT itself, only the tensor maps and the
+coordinates:
+\begin{itemize}
+\item \emph{16384-point load} (\code{map\_in}, 3 dimensions $\{32, 256, 2\cdot\text{batch}\}$, the last
+  merging the two 32\,KB halves with the signal index): split the last dimension into $\{2, \text{batch}\}$
+  with strides $32768$ and $4D$ bytes, a 4-dimensional box $\{32,256,2,1\}$ at $(0,0,0,b)$
+  (\code{tma\_load\_4d}).
+\item \emph{16384-point store} (\code{map\_out}) already has 5 dimensions, TMA's maximum, and its last
+  one also merges the half with the signal. Splitting it would need a sixth dimension; instead use
+  two maps with the signal dimension (stride $4D$) as the last one, the second with its base 32\,KB
+  further, and issue two 32\,KB stores per signal.
+\item \emph{32768 points}: the same for its 5-dimensional load (the last dimension merges $n_3$ and the
+  signal) and its 4-dimensional store.
+\item \emph{65536 points}: pass 1 as for 16384 points; pass 2 computes its addresses directly
+  (\code{signal << 14}); replace them by \code{signal * D}.
+\end{itemize}
+$4D$ must be a multiple of 16 bytes (TMA strides), and $D \ge N$ for the output. Strided points
+inside a signal (\code{istride} $>1$) or an array of pointers to signals are a larger change: TMA would
+need a tensor map per signal, or the loads would have to be gathers. A test against \cufft with the
+same \code{idist}/\code{odist} (\code{cufftXtMakePlanMany} takes them) checks such an extension.

@@ -1,0 +1,9 @@
+\section*{Side note: batch layout}
+Our kernels are batched FFTs: one SM transforms a 16384-point signal, a thread block cluster of two a
+32768-point signal, four blocks a 65536-point signal, and the GPU is filled by thousands of signals
+side by side; a batch of one keeps one SM (two, four) busy. The signals are consecutive (distance
+$N$), because the batch is a dimension of the TMA tensor maps with a fixed stride. Another fixed
+distance between signals (\cufft's \texttt{idist}, \texttt{odist}) changes only the tensor maps and
+the coordinates, not the FFT; the one obstacle is that some maps already use TMA's maximum of five
+dimensions, so their stores are then split in two. Strided points or arrays of pointers to signals
+would need one tensor map per signal or gathered loads.

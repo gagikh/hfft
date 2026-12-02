@@ -1,0 +1,42 @@
+\section{Results}
+\label{sec:results}
+Table~\ref{tab:results} and Fig.~\ref{fig:throughput} compare our kernels with \cufft. At 16384 points one thread block per
+signal reaches 2580--2620\,GB/s, 77--78\,\% of the DRAM peak and $1.9\times$ \cufft; this is about
+what \cufft reaches below 8192 points, where it runs one kernel, and what \cufft reaches at 16384
+points in single precision with twice the bytes. At 32768 points the thread block cluster of two reaches
+1660--1730\,GB/s, $1.4\times$ \cufft. At 65536 points the two passes reach 1150\,GB/s,
+$1.16\times$ \cufft: pass 1 alone moves its 512\,MB (input plus scratch, batch 1024) in 0.285\,ms and
+pass 2 in 0.193\,ms, and the total, 0.468\,ms, is their sum.
+
+\begin{table}[t]
+\centering\small
+\caption{Our kernels against \cufft (\cfhalf) on the H100: throughput (input plus output bytes per
+second; both timed in the same job with the same batch) and the largest relative $L_2$ error
+against \cufft's double-precision transform (\cufft's error from Table~\ref{tab:cufft}). Ratio:
+ours over \cufft. Earlier runs of the same kernels gave up to 2620 (16K) and 1730\,GB/s (32K).}
+\label{tab:results}
+\input{generated/results.tex}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/throughput.pdf}
+\caption{Throughput against the signal length: \cufft in half and in single precision (one run,
+batches of $2^{27}$ points) and our kernels. Single precision moves twice the bytes per point.}
+\label{fig:throughput}
+\end{figure}
+
+\paragraph{Accuracy.}
+Our error is $4.5$--$5.0\times10^{-4}$, $3.6\times$ smaller than \cufft's and $2.2$--$2.4$ times
+the $2.1\times10^{-4}$ of the exact result rounded to half. The DFT16 products accumulate in f32 and
+the twiddles are applied in f32 before the rounding, so each signal is rounded to half once per
+stage: four times at 16384 and 32768 points and five times at 65536 (the radix-4 or radix-8 front,
+three radix-16 stages, and pass 2).
+% TODO(data): the error of the planning model at each stage (py/radix16_model.py) for comparison.
+
+\paragraph{Keeping the scratch in L2.}
+The 65536-point scratch ($256$\,KB per signal) can stay in the 50\,MiB L2 between the passes if the
+signals go in groups: with groups of 128 signals (32\,MB of scratch) pass 2 would read it from L2.
+It does not help: the throughput falls from 1150\,GB/s (one group of 1024) to 1060 (groups of 128
+and 256), 981 (64), 803 (32) and 497 (16). Pass 1 is not limited by DRAM, so the saved scratch
+traffic buys nothing, and smaller groups add launches and partly empty last waves.

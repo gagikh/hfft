@@ -1,0 +1,79 @@
+\chapter{The Python models: plan first, then CUDA}
+\label{ch:models}
+
+Every kernel in this repository was first a Python model, and only then CUDA. A model is cheap to
+change, runs in a second, and can check things a GPU test cannot: every bank of every access,
+every interleaving of a protocol. The rule of the project: \emph{change the model first}, make it
+pass, then change the kernel to match it.
+
+\section{The files}
+\begin{longtable}{@{}p{4.3cm}p{10.7cm}@{}}
+\toprule
+file & what it models and checks \\
+\midrule
+\endhead
+\file{py/radix16\_model.py} & the arithmetic of a radix-16 FFT on the tensor cores (4096 points):
+  the index algebra against \code{numpy.fft}, the real form of $G$, the accumulator layout of
+  \code{m64n32k16}, the twiddle recurrence and its error in f32 and f16 (why the recurrence runs
+  in f32), the f16 error of the whole transform. Writes \file{radix16\_model.json}. \\
+\file{py/dataflow\_model.py} & shared-memory simulator for 4096 points: buffers, layouts as bit
+  permutations, a wavefront counter for every warp access, an end-to-end check of the data
+  movement. The machinery the later models reuse. \\
+\file{py/dataflow16k.py} & the 16384-point design (\code{DESIGN}): the radix-4 front, the three
+  layouts (the \code{PERM}s of \file{fft16k.hpp}), the store order; checks the result end to end and
+  every access for bank conflicts; \code{--search} searches the layouts (about 90\,s). \\
+\file{py/dataflow32k.py} & the cluster design for 32768 points: the load box, the split by bit 7 of
+  $n'$, the exchange, the store; \code{check\_schedule()} checks the A/B protocol. \\
+\file{py/dataflow32k\_dit.py} & the decimation-in-time 32768-point design; measured and not used,
+  kept with its numbers. \\
+\file{py/dataflow64k.py} & the 65536-point front alternatives (multicast, exchange) with their
+  protocol checks; all measured and not used, kept with their numbers. \\
+\bottomrule
+\end{longtable}
+
+\section{Checking a layout}
+A layout is a list of bit positions, and an access pattern is a function from (thread, loop index)
+to a byte address. The simulator evaluates the address of every thread of a warp for every
+instruction, groups them as the hardware does (quarter-warps for 16\,B accesses), and counts the
+distinct words per bank:
+\begin{lstlisting}[style=py]
+def wavefronts(addresses):          # one warp instruction, 16 B per thread
+    total = 0
+    for p in range(4):              # 4 phases of 8 lanes
+        banks = {}
+        for a in addresses[8 * p:8 * p + 8]:
+            for b in range(4):      # the 4 words of the 16 B
+                banks.setdefault(((a >> 2) + b) & 31, set()).add((a >> 2) + b)
+        total += max(len(v) for v in banks.values())
+    return total                    # 4 = conflict free
+\end{lstlisting}
+The end-to-end check pushes the integers $0..N-1$ (as ``data'') through every step of the design
+and asserts that each element ends where the index algebra says.
+
+\section{Checking a protocol}
+For the synchronization, the models simulate mbarriers exactly: expected arrivals, transaction
+bytes (which may go negative), phase completion, and \code{try\_wait.parity}. Actors (producer,
+consumers of each block, asynchronous TMA deliveries, remote arrivals) take steps in random order;
+a step that would wait on an incomplete phase is skipped. The checks:
+\begin{itemize}
+\item no buffer is overwritten before every reader has read it;
+\item every read sees the data of the right signal;
+\item no arrival lands on a phase without pending arrivals;
+\item no deadlock: the run ends with every signal done.
+\end{itemize}
+This runs hundreds of random interleavings for batches of 1, 2, 3 and 7 signals. Then comes the
+step that makes the check trustworthy: \emph{mutation testing}. Each deliberate mistake (remove a
+wait, flip a parity, send an arrival to the wrong block, use a count of 1 instead of 4) must make
+the check fail. Twice this found a bug in the model itself, a check that could not fail.
+
+\section{From model to kernel}
+The kernel code keeps the model's names: the \code{PERM}/\code{LAYOUT} tables, the store order
+(\code{src\_out}), the barrier names A and B. The debug runs of the kernels (\code{fft16k\_t::debug},
+\code{fft32k\_t::debug\_front}) dump the work buffer after a given step, and the tests compare it,
+decoded with the model's layout, with a host computation of the same step. When a GPU result is
+wrong, this tells you which step and which layout.
+
+\section{The explorer}
+\file{viz/build.py} builds \file{viz/radix16\_explorer.html} from the JSON files of the models and the
+\cufft baseline: an interactive view of the 4096/16384-point dataflow, the layouts, the bank
+counts and the baseline. Open it in a browser; it needs no server.

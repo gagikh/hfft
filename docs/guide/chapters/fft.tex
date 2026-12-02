@@ -1,0 +1,103 @@
+\chapter{The FFT decompositions}
+\label{ch:fft}
+
+\section{One step of Cooley--Tukey}
+Write $N = P\,Q$, the input index $n = n' + Q\,n_3$ ($n'<Q$, $n_3<P$) and the output index
+$k = r + P\,k'$ ($r<P$, $k'<Q$). Then $W_N^{nk} = W_P^{n_3 r}\,W_N^{n' r}\,W_Q^{n' k'}$ (the term
+$W_N^{QP n_3 k'} = 1$ drops out), and
+\begin{equation*}
+  X_{r + P k'} = \sum_{n'<Q} W_Q^{n' k'} \underbrace{\Bigl[W_N^{n' r}
+     \sum_{n_3<P} x_{n' + Q n_3}\, W_P^{n_3 r}\Bigr]}_{y_r[n']} .
+\end{equation*}
+So a size-$N$ FFT is: $Q$ DFTs of length $P$ over the \emph{far} index $n_3$ (stride $Q$), a
+multiplication by the \emph{twiddles} $W_N^{n'r}$, and $P$ independent FFTs of length $Q$, one for
+each $r$, whose outputs interleave with stride $P$. This is \emph{decimation in frequency} (DIF):
+the first step splits the output. Applied again inside the length-$Q$ FFTs it gives the stages of
+our kernels. The other choice, $n = P\,m + r$ (split the input, combine at the end), is
+\emph{decimation in time} (DIT); our 65536-point transform uses it once.
+
+\section{What ``radix'' means}
+A radix-$R$ step is the step above with $P = R$: the signal is cut into $R$ parts of $Q = N/R$
+points, the $R$ points at the same offset $n'$ of the parts are combined by an $R$-point DFT (a
+\emph{butterfly}), the outputs are multiplied by twiddles, and output $r$ of every butterfly goes to
+the $r$-th of $R$ independent FFTs of $Q$ points (Figure~\ref{fig:radix}).
+\begin{itemize}
+\item \emph{Radix 4}: the $4\times4$ DFT matrix has entries $\pm1$, $\pm i$; multiplying by $-i$ just
+  swaps the real and imaginary parts and flips a sign, so a butterfly is 12 complex additions (no
+  multiplications). It
+  runs on the CUDA cores.
+\item \emph{Radix 16}: the $16\times16$ DFT matrix $G_{kc} = W_{16}^{kc}$ has general complex
+  entries; a butterfly is one row times $G$, 256 complex multiply-adds. All butterflies of a stage
+  (1024 rows) times the same $G$ are a matrix product, which is exactly what the tensor cores do.
+\end{itemize}
+A larger radix means fewer stages (fewer passes over shared memory: $16384 = 4\cdot16^3$ needs 4) and
+more arithmetic per point, which the tensor cores provide almost for free.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{radix.pdf}
+\caption{What a radix step computes: (a) the inputs of one radix-4 butterfly, (b) the radix-4
+butterfly as a $4\times4$ product, (c) the radix-16 butterfly as a $16\times16$ product.}
+\label{fig:radix}
+\end{figure}
+
+\section{4096 points: three radix-16 stages}
+With $n = n_0 + 16 n_1 + 256 n_2$ and $k = K_0 + 16K_1 + 256K_2$ (all digits $<16$), applying the
+step twice gives three stages, each a batch of 16-point DFTs:
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+stage & rows (256) & DFT16 over & then multiply by \\
+\midrule
+0 & $(n_0, n_1)$ & $n_2 \to K_0$ & $W_{256}^{n_1 K_0}$ \\
+1 & $(K_0, n_0)$ & $n_1 \to K_1$ & $W_{4096}^{n_0 (K_0 + 16 K_1)}$ \\
+2 & $(K_1, K_0)$ & $n_0 \to K_2$ & -- \\
+\bottomrule
+\end{tabular}
+\end{center}
+A stage is the product of a $256\times16$ complex matrix (the rows) with the $16\times16$ DFT
+matrix $G_{ck} = W_{16}^{ck}$, i.e.\ a GEMM, which is what the tensor cores do
+(Chapter~\ref{ch:common}). The output of stage 2 is $X_{K_0 + 16K_1 + 256K_2}$, held in the order
+the rows of stage 2 put it; the store puts it back in natural order.
+
+\section{16384 points: radix 4, then four 4096-point FFTs}
+\code{fft16k}: $N = 4\cdot4096$, $n = n' + 4096\,n_3$ ($n_3<4$):
+\begin{equation*}
+  y_r[n'] = W_{16384}^{n' r}\sum_{n_3<4} x_{n' + 4096 n_3}\,(-i)^{n_3 r},\qquad
+  X_{r + 4k'} = \mathrm{FFT}_{4096}(y_r)[k'] .
+\end{equation*}
+The radix-4 step (the \emph{front}) runs on the CUDA cores in f32: the 4-point DFT needs only
+additions and swaps of real and imaginary parts. The four 4096-point FFTs run as one batch of 1024
+rows per stage: the row now has a third digit $r$ (10 bits: $n_0$ or $K$ in bits 0--3, the next
+digit in bits 4--7, $r$ in bits 8--9), and the output is $X_{r + 4(K_0 + 16K_1 + 256K_2)}$.
+
+\section{32768 points: radix 8 on two SMs}
+\code{fft32k}: $N = 8\cdot4096$, $n = n' + 4096\,n_3$ ($n_3<8$),
+$y_r[n'] = W_{32768}^{n' r}\sum_{n_3<8} x_{n'+4096n_3} W_8^{n_3 r}$ and
+$X_{r + 8k'} = \mathrm{FFT}_{4096}(y_r)[k']$. The eight $r$ split between the two blocks of a
+thread block cluster: block $d$ does the four FFTs of $r = 4d + r_{lo}$, $r_{lo}<4$. Each block
+loads the half of the signal with bit 7 of $n'$ equal to $d$, computes the radix-8 step for all
+eight $r$ of its $n'$, keeps its own four $r$ and sends the other four to the peer. After stage 2
+the output $X_k$, $k = r_{lo} + 4d + 8k'$, belongs to the half $k \gg 14$ of the signal; each block
+stores one half, so half of each block's results go to the peer.
+
+\section{65536 points: decimation in time, two passes}
+\code{fft64k}: $n = 4m + r$, $F_r = \mathrm{FFT}_{16384}(x_{4m + r})$ and
+\begin{equation*}
+  X_{k' + 16384\,b} = \sum_{r<4} (-i)^{b r}\; W_{65536}^{r k'}\; F_r[k'] ,\qquad k'<16384,\ b<4 .
+\end{equation*}
+Pass 1 computes the four $F_r$ with the 16384-point kernel (its own radix-4 front, but over a
+strided input: $F_r$'s input is every fourth point). Pass 2 is the radix-4 combine: twiddles and a
+4-point DFT per $k'$.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.95\textwidth]{stages.pdf}
+\caption{The stages of each size.}
+\end{figure}
+
+\section{Rounding}
+Every stage reads half values, computes in f32 (tensor-core accumulation, f32 twiddles) and writes
+half values back, so a signal is rounded once per stage: 4 times at 16384 and 32768 points, 5 at
+65536. This, and the f32 accumulation inside the 16-point DFTs, is why our error ($4.6\times10^{-4}$)
+is close to the $2.1\times10^{-4}$ of rounding the exact result to half once.

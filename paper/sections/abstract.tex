@@ -1,0 +1,21 @@
+\begin{abstract}
+We present batched half-precision complex-to-complex FFTs for the NVIDIA H100 whose butterflies run
+on the tensor cores: every radix-16 stage of the transform is a GEMM of the signal's rows with the
+$32\times32$ real form of the 16-point DFT matrix, issued as \wgmma from shared memory, with the
+twiddle factors applied to the f32 accumulators. The kernels are persistent and warp specialized: a
+producer warpgroup streams whole signals into shared memory with TMA, two consumer warpgroups run
+the stages in place, and the result leaves through a TMA store in natural order. A signal of
+16384 points (64\,KB) fits in one thread block; 32768 points use a thread block cluster of two (on two SMs) that
+exchange half of the data through distributed shared memory; 65536 points use two passes, four
+16384-point FFTs per signal and a radix-4 combine. Against \cufft in half precision (\cfhalf) on the
+same GPU our kernels reach 2580--2620, 1660--1730 and 1150\,GB/s, against 1370, 1220 and 993\,GB/s,
+i.e.\ $1.9\times$, $1.4\times$ and $1.16\times$, with a relative $L_2$ error of about
+$4.6\times10^{-4}$ (\cufft: $1.7\times10^{-3}$), because the butterflies accumulate in f32. We
+describe what made the kernels fast --- addresses that are GF(2)-linear in the thread and loop
+indices, twiddles by angle addition from one fast sine and cosine, clock stamps that showed where
+the time goes --- and, with measurements, the designs that lost: a decimation-in-time 32K kernel,
+overlapping the cluster exchange with compute, and three ways of feeding the 65536-point front
+(TMA multicast of quarters, multicast of 16\,KB pieces, an all-to-all exchange in a thread block cluster of four).
+They show that on the H100 the limit for these transforms is how fast one SM takes in data ---
+about 35\Bpc from L2, less through the cluster network --- rather than DRAM or L2 bandwidth.
+\end{abstract}

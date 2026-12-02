@@ -1,0 +1,16 @@
+{
+  "title": "hfft: half-precision FFTs as tensor-core GEMMs on the H100",
+  "upload_type": "software",
+  "description": "Batched complex-to-complex FFTs in half precision (FP16 in and out, FP32 accumulation) for NVIDIA Hopper (H100) for N = 16384, 32768 and 65536. Each radix-16 stage is a GEMM on the tensor cores (wgmma), data moves with TMA and mbarriers, and the 32768-point transform uses a thread block cluster of two SMs. 1.9, 1.4 and 1.16 times as fast as cuFFT in half precision and about 3.6 times as accurate. The repository includes the paper and an implementation guide.",
+  "creators": [
+    {
+      "name": "Hakobyan, Gagik",
+      "affiliation": "Yerevan State University"
+    }
+  ],
+  "license": "MIT",
+  "keywords": ["FFT", "tensor cores", "half precision", "NVIDIA H100", "Hopper", "wgmma", "thread block clusters", "CUDA"],
+  "related_identifiers": [
+    {"identifier": "https://github.com/gagikh/hfft", "relation": "isSupplementTo", "scheme": "url"}
+  ]
+}

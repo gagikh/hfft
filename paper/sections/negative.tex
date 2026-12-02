@@ -1,0 +1,79 @@
+\section{What did not work, and why}
+\label{sec:negative}
+We kept every design that lost, with its model and its measurement; together they say more about
+the H100 than the winners do.
+
+\paragraph{Probes.}
+Small kernels measured the operations the designs depend on (Table~\ref{tab:probes}). Writes into
+the shared memory of another thread block of the cluster run at about 19\Bpc per SM, whether as
+\texttt{st.shared::cluster} or as bulk copies, against 58--80\Bpc for local stores. A cluster
+barrier costs a round trip of 852 cycles. A TMA store of 16\,B rows reaches 674\,GB/s, and ordinary
+16\,B stores that write half of every 32\,B sector reach 1264\,GB/s, against 2700--2830\,GB/s
+for contiguous stores: a partial sector costs a read-modify-write in DRAM (ECC). This last result
+fixed the output of every kernel: each writes its result through shared memory in an order that
+makes the TMA store contiguous. A \wgmma operand in a peer's shared memory was read correctly with
+every fence variant, and remote traffic interleaved with compute slowed both SMs, so bursts are
+better than a steady stream.
+
+\begin{table}[t]
+\centering\small
+\caption{H100 probes (one SM or one cluster of two unless stated).}
+\label{tab:probes}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lr}
+\toprule
+operation & rate \\
+\midrule
+local shared stores & 58--80\Bpc \\
+stores into a peer's shared memory & $\approx$19\Bpc \\
+cluster barrier, round trip & 852 cycles \\
+contiguous global stores (GPU) & 2700--2830\,GB/s \\
+16\,B stores, half of each 32\,B sector & 1264\,GB/s \\
+TMA store of 16\,B rows & 674\,GB/s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{32768 points.}
+\emph{Overlap.} Sending the remote half of the radix-8 outputs while the local half already runs
+stage 0 (a third cluster mbarrier W) gave 1570\,GB/s against the exchange design's 1660--1730: the
+remote stores, now interleaved with \wgmma and the layout writes, slowed both thread blocks.
+\emph{Decimation in time.} With $n = 2m+p$ each thread block computes
+$F_p = \mathrm{FFT}_{16384}(x_{2m+p})$ with the 16384-point kernel, both halves of the signal
+multicast into both thread blocks, and the radix-2 combine runs in place after half of each $F_p$
+has gone to the peer. This halves the traffic between the SMs (32\,KB per signal and thread block)
+and was correct, but gave 1510\,GB/s (18\,680 against 16\,840 cycles per signal): the work buffer
+doubles as the output staging, so the next front waits about 1830 cycles for the TMA store to read
+it; the combine costs about 1660; the multicast input slows the stages; and the remote half of
+stage 2 still drains at 19\Bpc.
+
+\paragraph{The 65536-point front.}
+Every 16 bytes of the signal hold one input of each of the four items, so a split of the input
+among the four thread blocks either takes it in four times or moves three quarters of it between
+SMs. Table~\ref{tab:front64k} gives the three alternatives to the fourfold intake and their cost.
+With TMA multicast in a thread block cluster of four, each quarter crosses L2 once and lands in all four SMs;
+with whole quarters the critical-path loads come from one SM's TMA and all four thread blocks wait
+for the slowest, with 16\,KB pieces from all four TMAs the cost per load grows further. An
+all-to-all exchange (each thread block loads one contiguous quarter and sends three quarters of it
+to its peers) moves 48\,KB out and 48\,KB in per SM and item, at about 4\Bpc: four thread blocks
+writing into each other at once get a fifth of the one-way rate. In all three the SM's intake is the
+limit --- about 35\Bpc from L2 in the plain design, less through the cluster network --- not the
+L2's output, which the fourfold reading does not exhaust.
+
+\begin{table}[t]
+\centering\small
+\caption{The front of the 65536-point pass 1: cycles per item (median) and the throughput of the
+whole transform (batch 1024; \cufft: 991\,GB/s).}
+\label{tab:front64k}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrr}
+\toprule
+front & cycles & GB/s \\
+\midrule
+each thread block reads all 4 quarters (kept) & 7343 & 1150 \\
+multicast of the quarters, cluster of 4 & 10\,130 & 980 \\
+multicast of 16\,KB pieces, cluster of 4 & 18\,560 & 767 \\
+all-to-all exchange, cluster of 4 & 15\,180 & 851 \\
+\bottomrule
+\end{tabular}
+\end{table}

@@ -1,0 +1,247 @@
+\chapter{The words we use}
+\label{ch:words}
+
+Several words have more than one meaning in this project. The most important pair is
+\emph{cluster}.
+
+\section{Batch and signal: what one call transforms}
+One call of our kernels does not transform one long vector. It transforms a \emph{batch}: many
+independent vectors of the same length $N$, stored one after another, each transformed
+separately (\cufft's batched mode, \code{cufftPlanMany}). We call each vector of the batch a
+\emph{signal}:
+\begin{center}
+\small
+\begin{tabular}{|c|c|c|c|c|}
+\hline
+signal 0 & signal 1 & signal 2 & \dots & signal 4095 \\
+16384 points & 16384 points & 16384 points & & 16384 points \\
+\hline
+\end{tabular}
+
+\smallskip
+input of one call: batch $=4096$ signals of $N=16384$ points; the output is the FFT of each signal
+\end{center}
+The signals never mix: the output of signal 7 depends only on the input of signal 7. A signal of
+16384 complex half values is 64\,KB, small enough for one SM's shared memory, so in the
+16384-point kernel one block (one SM) transforms one signal at a time; a 32768-point signal is
+transformed by a thread block cluster of two blocks (two SMs); a 65536-point signal by four blocks in
+pass 1 (one per 16384-point sub-transform) and many threads of the streaming pass 2.
+
+\emph{hfft is therefore a batched FFT library}, like \cufft's batched mode: one call computes many
+independent FFTs of the same length, and the GPU is filled by running about 132 of them side by side
+(one per SM at 16384 points). All our measurements use batches of thousands of signals (4096, 2048
+and 1024 at 16384, 32768 and 65536 points). A single FFT (batch 1) would keep one SM busy at 16384
+points, two at 32768; transforming one very large FFT with the whole GPU needs a different design,
+which hfft does not have.
+
+\section{Batch layout and limits}
+\label{sec:batchlimits}
+\paragraph{The signals of a batch are consecutive.} \code{forward(in, out, batch, stream)} takes one
+input buffer and one output buffer of \code{batch}$\,\times N$ complex values (\code{half2}, 4 bytes
+each). Signal $b$ is the $N$ values starting at \code{in + b*N}, with no gaps; its FFT is written to
+\code{out + b*N}. In \cufft's terms: \code{istride = ostride = 1}, \code{idist = odist = N},
+interleaved complex half (\code{CUDA\_C\_16F}). Both buffers must be 16-byte aligned (TMA needs it;
+\code{cudaMalloc} gives 256 bytes).
+
+\paragraph{Why consecutive.} The kernels read and write through TMA tensor maps, which describe a
+global array by sizes and \emph{fixed} strides. The batch is simply one more dimension of the map,
+with stride $4N$ bytes, and signal $b$ is coordinate $2b$ (two 32\,KB halves per 16384-point
+signal) of the load box. Another fixed distance between signals (\code{idist} $\neq N$, a multiple of
+16 bytes) would only change that stride; it is not exposed because nothing needed it yet. Signals
+scattered at arbitrary addresses (an array of pointers) would need one tensor map per signal and are
+not supported. Strided signals (\code{istride} $>1$) are not supported either: the load and store
+boxes assume contiguous points.
+
+\paragraph{Batch count.}
+\begin{itemize}
+\item \emph{Any} batch $\ge 1$ works; \code{batch = 0} returns at once. There is no requirement to be
+  a multiple of anything.
+\item \emph{Upper limit}: in practice the GPU memory. Input plus output are $8N$ bytes per signal:
+  128\,KB at 16384 points, so 80\,GB hold about 600\,000 signals (300\,000 at 32768, 150\,000 at
+  65536 plus the scratch). The index arithmetic adds no tighter limit before that: TMA coordinates are
+  32-bit, which allows $2^{30}$ signals at 16384 points and $2^{28}$ at 32768 and 65536; offsets on the
+  host are 64-bit.
+\item \emph{Performance} depends on how the batch fills the GPU. A persistent kernel with $P$ blocks (or
+  clusters) running at once takes about $\lceil \text{batch}/P\rceil$ signal times: $P = 132$ at 16384
+  points, $P = 66$ clusters at 32768, and $132$ blocks for the $4\cdot\text{batch}$ items of the 65536-point
+  pass 1. A batch of 133 at 16384 points therefore takes as long as 264 (the 133rd signal runs alone),
+  and batches much smaller than $P$ leave SMs idle: at batch 1 one SM works. For full speed use
+  batches of several hundred signals or more, ideally a multiple of $P$; the paper's measurements use
+  4096, 2048 and 1024.
+\item \emph{65536 points}: \code{fft64k\_t(group)} allocates a scratch of \code{group}$\,\times256$\,KB
+  and \code{forward()} processes the batch in groups of that size; any batch works, and one group as
+  large as the batch is fastest.
+\end{itemize}
+
+\paragraph{In place.} The kernels are tested out of place (\code{in} and \code{out} separate buffers).
+Calling them with \code{in == out} is not tested and should not be relied on.
+
+\section{Cluster: two different things}
+\begin{description}
+\item[GPU cluster (the YSU cluster).] The computers of Yerevan State University that we run on:
+  nodes with H100 GPUs, shared by many users and managed by Slurm. A job gets one GPU for a limited
+  time; we cannot lock its clocks. When this guide means the machines, it says \emph{the YSU cluster}
+  or \emph{the GPU cluster}.
+\item[Thread block cluster (CUDA).] A Hopper feature: a group of thread blocks of one kernel
+  (\code{\_\_cluster\_dims\_\_(2, 1, 1)}: groups of 2) that the hardware guarantees to run \emph{at the
+  same time} on SMs \emph{of the same GPC}, and that can read and write each other's shared memory and
+  arrive on each other's mbarriers. The guarantee is ``same GPC'', not ``same SM'': the blocks of a
+  cluster normally run on different SMs. In our kernels they must, since one block uses 197\,KB of
+  the SM's 228\,KB of shared memory.
+
+  \emph{Why, then?} Inside one SM nothing new is needed: threads that should share shared memory
+  simply belong to one (larger) block. Clusters exist for the opposite case, when one SM is not
+  enough. They let a group of SMs work on one problem as if they had a common, larger shared
+  memory (\emph{distributed shared memory}) and a common barrier, without going through global
+  memory and without a second kernel launch. For the 32768-point FFT this is exactly the point: the
+  signal (128\,KB) plus a work buffer does not fit one SM's 227\,KB, so two SMs share the work (two
+  SMs' shared memory and tensor cores) and exchange the data they need from each other directly,
+  SM to SM. The price is the speed of that path: about 19\,B per clock per SM, against 58--80\,B per
+  clock for an SM's own shared memory.
+  When this guide means this, it says \emph{thread block cluster} or, inside the kernel chapters,
+  \emph{the cluster} of a signal.
+\item[GPC (graphics processing cluster).] A hardware group of SMs (on the H100 typically 16 to 18
+  enabled SMs) that share
+  part of the on-chip network. A thread block cluster always lives inside one GPC. Because GPCs
+  differ in size, the number of clusters that fit on the GPU at once is not simply
+  $132/\text{cluster size}$; the code asks the driver (\code{cudaOccupancyMaxActiveClusters}).
+\end{description}
+
+\section{Glossary}
+Short definitions; the section in brackets explains each one in full.
+
+\newcommand{\gsec}[1]{\par\medskip\noindent\textbf{#1}\par\smallskip}
+\newcommand{\gent}[2]{\noindent\hangindent=1.5em\hangafter=1\textbf{#1.} #2\par\smallskip}
+
+\gsec{How the GPU runs our code}
+\gent{SM (streaming multiprocessor)}{the GPU's processor: its own registers, shared memory, tensor
+  cores and load/store units. The H100 SXM has 132. One of our blocks fills one SM.}
+\gent{Thread block, CTA}{a group of threads that runs on one SM and shares that SM's shared memory;
+  CTA (cooperative thread array) is the PTX name, used in our comments.}
+\gent{Grid}{all the blocks of one kernel launch.}
+\gent{Warp}{32 threads that execute instructions together.}
+\gent{Warpgroup}{4 consecutive warps, 128 threads: the unit that issues a \wgmma. Our blocks have 3
+  (384 threads).}
+\gent{Occupancy}{how many blocks (or clusters) fit on the GPU at the same time. Ours: one block per
+  SM, because of shared memory.}
+\gent{Wave, tail}{when a grid has more blocks than fit at once, they run in waves; a last, partly
+  filled wave (the tail) leaves SMs idle.}
+\gent{Persistent kernel}{a kernel that launches only as many blocks as fit at once (one per SM) and
+  lets each block loop over many signals, instead of one block per signal. Set-up happens once per
+  block, and the block can load the next signal while it computes the current one
+  (\S\ref{sec:persistent}).}
+\gent{Grid-stride loop}{the loop of a persistent kernel: block $b$ takes items $b$,
+  $b+\text{gridDim}$, $b+2\,\text{gridDim}$, \dots}
+\gent{Warp specialization}{giving the warps of a block different jobs: in our blocks warpgroup 0
+  only loads (the \emph{producer}) and warpgroups 1, 2 only compute (the \emph{consumers}).}
+\gent{Producer, consumers}{warpgroup 0 (one of its threads issues the TMA loads) and warpgroups 1
+  and 2 (256 threads, the FFT). \emph{Consumer 0} is the first consumer thread, thread 128 of the
+  block; it issues the TMA stores and the releases.}
+\gent{Register handover (\code{setmaxnreg})}{the producer gives most of its registers to the
+  consumers at run time: 40 per producer thread, 232 per consumer thread (\S\ref{sec:setmaxnreg}).}
+\gent{Register spill}{when a thread needs more registers than it has, the compiler moves values to
+  local memory (slow). Our kernels must compile with 0 bytes of spill.}
+\gent{Relocatable device code (RDC)}{compiling device code so that it can call functions in other
+  files; it makes ptxas ignore \code{setmaxnreg}, so our kernels are compiled without it.}
+\gent{Thread block cluster, DSMEM}{see above; \emph{distributed shared memory} is the shared memory
+  of the blocks of a cluster, which they can read and write across SMs.}
+\gent{Cluster rank}{a block's number inside its cluster (0 or 1 in the 32K kernel).}
+
+\gsec{Memory}
+\gent{Global memory, DRAM, HBM3}{the GPU's main memory (80\,GB, 3352\,GB/s peak); the input and output
+  signals live there.}
+\gent{L2 cache}{50\,MiB shared by all SMs, between the SMs and DRAM.}
+\gent{Shared memory}{fast on-chip memory of an SM (228\,KB), shared by the threads of a block;
+  our slots, work buffer and DFT matrix live there.}
+\gent{Bank, bank conflict, wavefront}{shared memory has 32 banks of 4 bytes; a warp access is served
+  in wavefronts, and two threads hitting the same bank with different words cost an extra one (a
+  conflict) (\S\ref{sec:banks}).}
+\gent{Sector, partial-sector store}{DRAM is written in 32-byte sectors; writing only part of a sector
+  forces a read-modify-write and halves the store bandwidth.}
+\gent{Swizzle (128\,B)}{an XOR of address bits that spreads rows and columns of a 1024\,B atom over
+  all banks; TMA and \wgmma both use it (\S\ref{sec:swizzle}).}
+\gent{Ring, slot, double buffering}{two 64\,KB slots used alternately: one is being loaded (or
+  stored) while the other is being computed on.}
+\gent{Work buffer, plane}{the 64\,KB buffer the stages run in: the real plane and the imaginary
+  plane, 32\,KB each.}
+\gent{Layout}{the map from (row, column) of a stage's data to a byte in the work buffer; layouts
+  0, 1, 2 are the inputs of stages 0, 1, 2 (\S\ref{sec:layouts}).}
+\gent{Store order}{the order in which the last stage writes the result into a slot so that the TMA
+  store puts it in natural order in global memory.}
+\gent{Scratch buffer}{global memory that holds the 65536-point pass-1 results until pass 2.}
+
+\gsec{Asynchronous copies and synchronization}
+\gent{TMA (tensor memory accelerator)}{a copy engine in each SM: one instruction, issued by one
+  thread, copies a multi-dimensional box between global and shared memory (\S\ref{sec:tma}).}
+\gent{Tensor map, box}{the description of a global array for TMA (sizes, strides, swizzle), made on
+  the host; the box is the part one TMA instruction copies.}
+\gent{Bulk group}{TMA stores are grouped; a thread can wait until its groups have \emph{read} shared
+  memory (the buffer may be reused) or have \emph{completed}.}
+\gent{mbarrier}{a barrier object in shared memory that counts arrivals and expected bytes; threads
+  wait for its next \emph{phase} by \emph{parity} (\S\ref{sec:mbar}).}
+\gent{full, empty}{the two mbarriers of each slot: \emph{full}: the slot's data have arrived;
+  \emph{empty}: the slot may be overwritten.}
+\gent{A, B}{the two cluster mbarriers of the 32K kernel: the peer's front data have arrived (A); the
+  peer's stage 2 is done (B) (Chapter~\ref{ch:k32}).}
+\gent{Named barrier, consumer barrier}{\code{bar.sync 1, 256}: a barrier for the 256 consumer
+  threads only (the producer is not part of it).}
+\gent{Cluster barrier}{a barrier for all threads of all blocks of a cluster.}
+\gent{Proxy, \code{fence.proxy.async}}{TMA and \wgmma access shared memory through the
+  \emph{async proxy}, ordinary loads and stores through the \emph{generic proxy}; the fence makes
+  ordinary writes visible to the async proxy (\S\ref{sec:proxy}).}
+\gent{Release, acquire}{memory ordering of a signal and a wait: writes before a release are visible
+  after the matching acquire; ``at cluster scope'' includes the peer block.}
+\gent{Critical path}{the chain of steps whose total time is the time per signal; a load that overlaps
+  the stages is off the critical path.}
+
+\gsec{Tensor cores}
+\gent{Tensor core}{the matrix-multiply units of an SM.}
+\gent{\wgmma}{the Hopper tensor-core instruction, issued by a warpgroup, asynchronous, with operands
+  read from shared memory; ours is \code{m64n32k16} ($M=64$, $N=32$, $K=16$) (\S\ref{sec:wgmma}).}
+\gent{GEMM}{general matrix multiply, $D = A\,B (+D)$; each radix-16 stage is one.}
+\gent{Operands $A$, $B$, accumulator $D$}{$A$: the signal's rows ($64\times16$ half per
+  instruction); $B$: the DFT matrix ($16\times32$ half); $D$: the result, $64\times32$ f32 in registers.}
+\gent{Descriptor}{a 64-bit value that tells \wgmma where an operand is in shared memory and how it is
+  laid out.}
+\gent{K-major, MN-major}{whether the $K$ values of an operand row are contiguous (K-major), or the
+  $M$/$N$ values of a column (MN-major). Our $A$ is MN-major, our $B$ K-major.}
+\gent{Fragment}{the part of $D$ (or of a matrix in \code{stmatrix}) that one thread holds in its
+  registers.}
+\gent{Tile}{64 rows of a stage: the $M$ of one \wgmma; a stage has 16.}
+\gent{f32, f16 (half)}{32-bit and 16-bit floating point; data are stored in half, computed in f32.}
+
+\gsec{FFT}
+\gent{Signal, batch}{one input vector of $N$ complex points; the batch is how many are transformed
+  in one call.}
+\gent{Radix, stage, butterfly}{a radix-$R$ stage does many $R$-point DFTs (butterflies); our sizes
+  are a radix-4 or radix-8 stage (the \emph{front}) plus three radix-16 stages (Chapter~\ref{ch:fft}).}
+\gent{Twiddle factor}{a complex factor $W_N^{e} = e^{-2\pi i e/N}$ that multiplies values between two
+  stages.}
+\gent{Recurrence (angle addition)}{making $W^{(n+1)\alpha}$ from $W^{n\alpha}$ with one complex
+  product instead of a new sine and cosine.}
+\gent{DIF, DIT}{decimation in frequency (split the output; our stages) and in time (split the input;
+  the 65536-point passes).}
+\gent{Item}{in the 65536-point pass 1: one of the four 16384-point sub-transforms of a signal.}
+\gent{Front}{the radix-4/8 stage at the start of a kernel, on the CUDA cores.}
+
+\gsec{Measurement and tools}
+\gent{B/clock (bytes per clock)}{a bandwidth per SM, in bytes per cycle of the SM clock: what
+  one SM moves per clock. At 1980\,MHz, 1\,B/clock $=1.98$\,GB/s per SM. We use it for on-chip paths
+  because the clock is not locked and our clock stamps count cycles. Measured by our probes: local
+  shared-memory stores 58--80\,B/clock; stores into a peer SM's shared memory about 19\,B/clock
+  ($\approx38$\,GB/s per SM); for comparison, each SM's share of the DRAM bandwidth is
+  $3352/132/1.98 \approx 12.8$\,B/clock.}
+\gent{Throughput (GB/s)}{bytes read plus bytes written per second, $8N$ per signal.}
+\gent{Relative $L_2$ error}{$\lVert X - X_{\text{ref}}\rVert_2 / \lVert X_{\text{ref}}\rVert_2$
+  against \cufft's double-precision result.}
+\gent{Boost clock, power cap}{the SM clock rises to 1980\,MHz on a cool GPU and drops under sustained
+  load; on the YSU cluster it cannot be locked (\S\ref{sec:cool}).}
+\gent{Cool-down}{an idle pause before every timed series, so that all series start from the same GPU
+  state.}
+\gent{Clock stamp, phase}{\code{clock64()} written at phase boundaries of every signal, to see where
+  the cycles go.}
+\gent{Model}{a Python program that checks a design (index algebra, layouts, banks, synchronization)
+  before the CUDA is written (Chapter~\ref{ch:models}).}
+\gent{Mutation test}{deliberately breaking the model's protocol to make sure its checks can fail.}
+\gent{Probe}{a small kernel that tests one hardware feature before it is used.}
+\gent{sevan, Slurm}{the build machine; the job scheduler of the YSU cluster.}

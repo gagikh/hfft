@@ -1,0 +1,83 @@
+INFO   : UnitTests::fft16kPhases() entering
+cycles per unit (SM clock, 3832 units; median, mean, share of the mean unit):
+  wait for the load          118    152.2   1.45 %
+  radix 4                   2841     2833     27 %
+  radix 4: sync              149    197.8   1.89 %
+  stage 0: wgmma            1106     1110   10.6 %
+  stage 0: sync                7        7 0.0668 %
+  stage 0: write            1265     1252   11.9 %
+  stage 0: sync               87    108.8   1.04 %
+  stage 1: wgmma             859    861.6   8.22 %
+  stage 1: sync                7        7 0.0668 %
+  stage 1: write            1979     1971   18.8 %
+  stage 1: sync               95    96.95  0.925 %
+  stage 2: wgmma             866    869.7    8.3 %
+  stage 2: sync               20       20  0.191 %
+  stage 2: write             592    628.7      6 %
+  stage 2: sync               92     76.5   0.73 %
+  store, next signal         293    292.4   2.79 %
+  unit                  1.044e+041.048e+04
+INFO   : UnitTests::fft32kPhases() entering
+CTA 0 of the clusters:
+cycles per unit (SM clock, 1916 units; median, mean, share of the mean unit):
+  wait for the load           88    94.62  0.562 %
+  front: local              2673     2683   15.9 %
+  front: wait B              574    567.3   3.37 %
+  front: remote, sync        198    288.5   1.71 %
+  wait A (CTA 1)            2446     2444   14.5 %
+  stage 0: wgmma             889    859.8   5.11 %
+  stage 0: sync               81    82.66  0.491 %
+  stage 0: write            1228     1280    7.6 %
+  stage 0: sync              111      118  0.701 %
+  stage 1: wgmma             834    835.4   4.96 %
+  stage 1: sync                7    7.001 0.0416 %
+  stage 1: write            2066     2073   12.3 %
+  stage 1: sync               70    74.26  0.441 %
+  stage 2: wgmma             839    845.3   5.02 %
+  stage 2: sync               20    20.16   0.12 %
+  stage 2: write            3134     3120   18.5 %
+  stage 2: sync              169    173.5   1.03 %
+  next signal               1253     1270   7.54 %
+  unit                  1.678e+041.684e+04
+CTA 1 of the clusters:
+cycles per unit (SM clock, 1916 units; median, mean, share of the mean unit):
+  wait for the load           92    92.64  0.551 %
+  front: local              2898     2875   17.1 %
+  front: wait B              560    556.9   3.31 %
+  front: remote, sync        903    909.1   5.41 %
+  wait A (CTA 1)            2275     2314   13.8 %
+  stage 0: wgmma             576    576.8   3.43 %
+  stage 0: sync               81    80.95  0.482 %
+  stage 0: write            1198     1205   7.17 %
+  stage 0: sync              121    118.4  0.705 %
+  stage 1: wgmma             835    835.4   4.97 %
+  stage 1: sync                7    7.005 0.0417 %
+  stage 1: write            2037     2033   12.1 %
+  stage 1: sync               89    90.73   0.54 %
+  stage 2: wgmma             841    845.8   5.03 %
+  stage 2: sync               20    20.16   0.12 %
+  stage 2: write            3114     3101   18.4 %
+  stage 2: sync              139    142.8   0.85 %
+  next signal                948     1004   5.97 %
+  unit                  1.675e+041.681e+04
+INFO   : UnitTests::fft64kPhases() entering
+cycles per unit (SM clock, 760 units; median, mean, share of the mean unit):
+  front: 4 quarters         7461     7462   46.3 %
+  front: write              1401     1397   8.66 %
+  front: sync                117    113.3  0.702 %
+  stage 0: wgmma            1023     1020   6.33 %
+  stage 0: sync                7        7 0.0434 %
+  stage 0: write            1208     1214   7.53 %
+  stage 0: sync              146    145.9  0.904 %
+  stage 1: wgmma             840    842.6   5.23 %
+  stage 1: sync                7        7 0.0434 %
+  stage 1: write            2008     2005   12.4 %
+  stage 1: sync               94    96.02  0.595 %
+  stage 2: wgmma             846    850.1   5.27 %
+  stage 2: sync               20    20.05  0.124 %
+  stage 2: write             613    628.5    3.9 %
+  stage 2: sync              231    205.4   1.27 %
+  next item                  113    112.5  0.697 %
+  unit                  1.612e+041.613e+04
+INFO   : UnitTests::cleanupTestCase() entering
+--- exit code 0

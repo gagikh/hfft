@@ -1,0 +1,36 @@
+\section{Introduction}
+A batched FFT of half-precision signals moves 4 bytes per complex point in and 4 out and does
+$5N\log_2 N$ flops per signal; for every size the H100 can compute it far faster than it can read
+it, so the transform is memory bound and a good implementation runs at a large fraction of DRAM
+bandwidth. \cufft does so up to 8192 points: in half precision (\cfhalf) it moves
+2729--3002\,GB/s for $N=256$ to 8192 on our H100, against a 3352\,GB/s peak
+(Table~\ref{tab:cufft}). From 16384 points on it falls to 1404\,GB/s and below, runs two or three
+kernels and a 512\,MB work buffer; in single precision, with twice the bytes per point, it still
+runs one kernel at 16384 points and moves 2719\,GB/s. The half-precision path is the weak spot,
+and the reason is plain: a signal no longer fits the on-chip memory one thread block can use, and
+the transform needs more than one pass over global memory or communication between thread blocks.
+
+This is the range this paper is about. We show that on Hopper a signal of 16384 points can be
+transformed by one thread block with one read and one write of global memory, that 32768 points can
+be transformed by a thread block cluster of two (two SMs), and that the arithmetic --- once the butterflies run on the
+tensor cores --- is not what limits either. Our contributions:
+\begin{itemize}
+\item radix-16 FFT stages as tensor-core GEMMs on Hopper: \wgmma with the signal's rows read from
+  shared memory in an MN-major layout and the DFT16 matrix as a constant operand, the twiddles
+  applied to the f32 accumulators, and shared-memory layouts between the stages that are free of
+  bank conflicts for every access (Section~\ref{sec:design});
+\item three kernels: 16384 points in one persistent thread block, 32768 in a thread block cluster of two, and
+  65536 in two passes (Section~\ref{sec:kernels}); they are $1.9$, $1.4$ and $1.16$ times as fast as
+  \cufft in half precision and about $3.6$ times as accurate (Section~\ref{sec:results});
+\item measured negative results and H100 probes (Section~\ref{sec:negative}): the cluster network
+  carries about 19\Bpc per SM, a TMA store of 16\,B rows runs at a quarter of the contiguous rate,
+  and for the 65536-point front neither TMA multicast nor an exchange in a cluster beats reading the
+  data four times from L2;
+\item a way of working that we found essential: every kernel is first a Python model of its index
+  algebra, layouts, bank conflicts and synchronization, checked with random interleavings and
+  mutations, and only then CUDA (Section~\ref{sec:design}).
+\end{itemize}
+All sizes are powers of two, transforms are forward, unnormalized and complex to complex, signals
+are contiguous and interleaved (\cufft's layout), and the batch (the number of independent
+signals per call, Section~\ref{sec:background}) is large enough to fill the GPU.
+The code, the models and the measurements are available at \url{https://github.com/gagikh/hfft}.

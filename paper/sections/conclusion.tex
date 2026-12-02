@@ -1,0 +1,9 @@
+\section{Conclusion}
+Radix-16 stages run well as tensor-core GEMMs on Hopper: with \wgmma reading the rows from shared
+memory, f32 accumulation, twiddles by angle addition and GF(2)-linear addressing, one thread block
+transforms a 16384-point half-precision signal with one read and one write of global memory at
+2.6\,TB/s, $1.9\times$ \cufft, and a thread block cluster of two (two SMs) does 32768 points at $1.4\times$; two passes do
+65536 points at $1.16\times$. All three are about $3.6\times$ as accurate as \cufft. What limits
+the larger sizes is not arithmetic, DRAM or L2, but how fast data enter an SM, and the measured
+alternatives --- multicast, all-to-all exchanges, overlapped transfers --- show that on the H100
+the cluster network is the narrower path.

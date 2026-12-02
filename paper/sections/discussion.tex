@@ -1,0 +1,31 @@
+\section{Discussion and limitations}
+\label{sec:discussion}
+\paragraph{Where the time goes.}
+At 16384 points the kernel is 22\,\% below the DRAM peak and its time is spent on chip: the
+\wgmma of the three stages take about 2700 of the 10\,520 cycles per signal and the writes of the
+layouts between them most of the rest. More throughput would come from fewer or cheaper layout
+writes (e.g.\ two radix-64 stages instead of three radix-16 ones), not from the memory system. At
+32768 and 65536 points the limit is how data reach an SM: 19\Bpc from a peer in the cluster, about
+35\Bpc from L2. Both kernels move more bytes into each SM than the signal has --- the 32768-point
+kernel 64\,KB through the cluster network per signal and thread block, the 65536-point pass 1 four
+times its share from L2.
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item \emph{Sizes.} We cover 16384, 32768 and 65536 points. Below 16384 \cufft is already within
+  10--19\,\% of the DRAM peak; above 65536 the same two-pass scheme applies with the 32768- or
+  65536-point kernels as pass 1, untested.
+\item \emph{Transforms.} Forward, complex to complex, contiguous signals; no inverse, no real
+  transforms, no strides, power-of-two sizes only.
+\item \emph{Batch.} The kernels are persistent and assume a batch that fills the GPU; a single
+  signal uses one SM (16384 points) or one thread block cluster.
+\item \emph{Precision.} Inputs and outputs are half; the intermediate results between the stages
+  are stored in half (rounded once per stage).
+\end{itemize}
+
+\paragraph{Future work.}
+A 65536-point kernel without the fourfold intake needs either a front that reads only the words it
+uses --- which TMA cannot gather at 4\,B granularity --- or a split of the signal whose parts are
+contiguous, e.g.\ decimation in frequency, which moves the interleaving to the output and its
+partial-sector cost to the stores. The 32768-point kernel would gain from a cheaper exchange than
+the cluster network offers today.

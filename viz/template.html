@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Radix-16 FFT plan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical plan shown to a colleague, dense and exact
+   IDEA an atlas plate: three stage maps of the same 4096-point memory, one shared grid
+   PICTURE the three 64x64 memory maps; click a point to see its 16-point DFT row in every stage
+   COLOUR deep sea ground in both themes, sky for data, pink for the selected row, white ink
+   TYPE Hanken Grotesk 300 large titles + Hanken Grotesk text
+   LAYOUT laptop: title strip, three maps in a row with the detail beneath; phone: maps stacked */
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0f2f52;--line:#24496f;--ink:#f4f8fc;--mute:#9fb6cc;--sky:#8fd3ff;--pink:#ff5c8a;--blue:#4a8fd0;--yel:#ffe08a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(32px,4.4vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-weight:600;font-size:22px;line-height:1.2;margin:0 0 10px;letter-spacing:-.01em}
+p{margin:0 0 12px;max-width:70ch}
+.lede{color:var(--mute);font-size:17px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-top:20px}
+.kpi{background:var(--bg);padding:12px 14px}
+.kpi b{display:block;font-weight:300;font-size:clamp(26px,3vw,34px);line-height:1.1;white-space:nowrap}
+.kpi span{color:var(--mute);font-size:14px}
+.maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.map h3{font-size:16px;font-weight:600;margin:0 0 2px}
+.map .sub{color:var(--mute);font-size:14px;margin-bottom:8px;min-height:2.6em}
+.cv{position:relative;width:100%;aspect-ratio:1}
+.cv canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;border:1px solid var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mute);font-size:14px;margin-top:12px}
+.sw{display:inline-block;width:12px;height:12px;vertical-align:-1px;margin-right:6px;border-radius:2px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 16px}
+.controls label{color:var(--mute);font-size:14px}
+input[type=number]{font:16px "Hanken Grotesk",sans-serif;width:6.5em;padding:9px 10px;background:var(--bg2);color:var(--ink);border:1px solid var(--line);border-radius:6px;min-height:44px}
+button{font:600 15px "Hanken Grotesk",sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--sky);color:#06213b;border-color:var(--sky)}
+button:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
+.detail{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px;margin-top:26px}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:16px 18px}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;font-size:15px}
+.facts dt{color:var(--mute)}.facts dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fig{position:relative;min-height:320px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font-family:"Hanken Grotesk",sans-serif;font-size:14px;fill:var(--ink);paint-order:stroke;stroke:var(--bg2);stroke-width:4px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.us td{color:var(--sky)}
+.scroll{overflow-x:auto}
+code{font-size:14px;background:#06213b;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+ol{padding-left:1.3em;margin:0}ol li{margin-bottom:10px;max-width:75ch}
+.note{color:var(--mute);font-size:14px}
+.alt{background:#0d2c4c}
+.pipe{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:0 0 22px}
+.pipe .st{flex:1 1 170px;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:14px}
+.pipe .st b{display:block;font-size:15px;margin-bottom:4px}
+.pipe .st .bop{color:var(--sky)}
+.pipe .ar{align-self:center;color:var(--mute);font-size:20px}
+.flowhead{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.cmp td:first-child{white-space:nowrap;color:var(--mute)}
+.rwgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:28px;margin-top:16px}
+.steps{display:flex;flex-wrap:wrap;gap:6px}
+.steps button{min-height:40px;padding:0 12px;font-size:14px}
+.bankfig{position:relative;width:100%;height:600px}
+.bankfig canvas{position:absolute;inset:0;width:100%;height:100%;border:1px solid var(--line)}
+.lt{font-size:14px}.lt td,.lt th{padding:4px 8px}
+@media(max-width:860px){.rwgrid{grid-template-columns:minmax(0,1fr)}}
+.gwrap{height:min(760px,80vh);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#graph{display:block;cursor:pointer}
+#graph text{font-size:13px;stroke:var(--bg);stroke-width:3px}
+@media(max-width:600px){.pipe .ar{display:none}}
+@media(max-width:860px){.detail,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.maps{grid-template-columns:minmax(0,1fr)}.map .sub{min-height:0}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+
+<section class="band"><div class="wrap">
+<h1>Radix&#8209;16 FFT on the H100: first target N = 16384, where cuFFT runs at 47% of copy speed</h1>
+<p class="lede">Measured on the H100, cuFFT is already at memory speed up to 8K points; from 16K it takes two or three passes over DRAM. The plan for 16384 = 4 · 16³: a radix-4 step fused into the load, then three radix-16 stages on wgmma, each A · <b>B</b> with B = the 16-point DFT matrix (the same for every stage). Twiddles are made in registers by angle addition. Sources: <code>tst/benchmark.cpp</code> (cuFFT), <code>py/radix16_model.py</code> (4096), <code>py/dataflow16k.py</code> (16384).</p>
+<div class="kpis" id="kpis"></div>
+</div></section>
+
+<section class="band alt" id="base"><div class="wrap two">
+ <div>
+  <h2>cuFFT on the H100: at memory speed up to 8K, two or three passes from 16K</h2>
+  <p class="note">Batched forward C2C, out of place, batch = 2<sup>27</sup> / N (512 MB in, 512 MB out, every size). GB/s = (input + output bytes) / median time. Device copy of the same bytes: __COPY__ GB/s (peak DRAM __PEAK__ GB/s). Run __RUN__ on __DEV__.</p>
+  <div class="fig" id="basefig"><svg role="img" aria-label="cuFFT bandwidth by FFT size, half and float, against a device copy"></svg></div>
+ </div>
+ <div>
+  <div class="scroll"><table id="basetab"></table></div>
+  <p class="note" style="margin-top:10px">Kernels per transform: one call captured into a CUDA graph. Error: relative L2 against cuFFT Z2Z (double) of the same input; the f16 floor is about 2.1e-4. Highlighted: the sizes where a one-pass kernel can win.</p>
+ </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Stage graph, N = 16384: radix 4, then three stages of A · B with B = the 16-point DFT matrix</h2>
+<div class="pipe" id="pipe"></div>
+<p class="note" style="margin:-8px 0 18px">N = 4096 is the same without the radix-4 step (16 KB, 4 tiles per stage). For 16384 the four 4096-point FFTs (one per r) share B and the stage code and run as one GEMM of 1024 rows.</p>
+<div class="flowhead">
+ <h2 style="margin:8px 0 0" id="gtitle">Radix-16 FFT flow graph, N = 256 = 16 × 16</h2>
+ <div role="group" aria-label="Graph"><button id="gdif" aria-pressed="true">16 × 16, frequency</button> <button id="gdit" aria-pressed="false">16 × 16, time</button> <button id="gmix" aria-pressed="false">4 × 16, like 16384</button></div>
+</div>
+<p class="note" id="gnote"></p>
+<div class="gwrap" id="gwrap"><svg id="graph" role="img" aria-label="Radix-16 flow graph for 256 points"></svg></div>
+<div class="scroll" style="margin-top:18px"><table class="cmp">
+<thead><tr><th></th><th>Decimation in frequency</th><th>Decimation in time</th></tr></thead>
+<tbody>
+<tr><td>Input order</td><td>natural: TMA loads it as is</td><td>digit-reversed (or read the first stage with stride, which is the same thing)</td></tr>
+<tr><td>Output order</td><td>digit-reversed: fixed in the store</td><td>natural</td></tr>
+<tr><td>First stage</td><td>stride N/16, twiddle after it</td><td>stride 1, no twiddle</td></tr>
+<tr><td>Twiddle sits</td><td>after each dragonfly: on D, the f32 accumulators, before rounding to f16</td><td>before each dragonfly: on A, the f16 inputs, after they were rounded</td></tr>
+<tr><td>Twiddle index</td><td>W<sup>j·c</sup>: row j, output c of the stage that just ran</td><td>W<sup>j·a</sup>: row j, input a of the next stage</td></tr>
+<tr><td>Graph</td><td colspan="2">the same lines, mirrored left to right (transposition); for 16 × 16 even the twiddle on each line between the stages is the same</td></tr>
+</tbody></table></div>
+<p class="note" style="margin-top:10px">Third option for the kernel: self-sorting (Stockham). Every stage goes through shared memory anyway, so each stage can write its outputs already transposed: natural input and natural output, no digit reversal, at no extra cost.</p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<div class="controls">
+ <label for="pt">Point (memory index 0–4095)</label><input id="pt" type="number" min="0" max="4095" value="1234">
+ <span class="note">or click any cell. Grid cell = memory index 64·row + column.</span>
+</div>
+<div class="maps" id="maps"></div>
+<div class="legend">
+ <span><i class="sw" style="background:var(--pink)"></i>the 16 points of the selected point's DFT row</span>
+ <span><i class="sw" style="background:var(--yel)"></i>selected point</span>
+ <span><i class="sw" style="background:#1d4f7e"></i><i class="sw" style="background:#2b6aa3"></i><i class="sw" style="background:#3c84c4"></i><i class="sw" style="background:#5aa3dc"></i>wgmma tile 0–3 (64 rows each)</span>
+</div>
+
+<div class="detail">
+ <div>
+  <div class="controls" role="group" aria-label="Stage for the detail">
+   <button id="s0" aria-pressed="true">Stage 0</button><button id="s1" aria-pressed="false">Stage 1</button><button id="s2" aria-pressed="false">Stage 2</button>
+  </div>
+  <div class="panel"><dl class="facts" id="facts"></dl></div>
+  <p class="note" style="margin-top:12px">Thread mapping follows the m64nNk16 accumulator layout of <code>wgmma</code> (PTX ISA): row r of a tile lives in warp r/16, lanes 4·(r%8) … +3; lane q holds outputs c = q, q+4, q+8, q+12.</p>
+ </div>
+ <div>
+  <h2>Twiddles of this row, made on the fly</h2>
+  <p class="note">Lane q computes w<sup>jq</sup> and the step w<sup>4j</sup> once, then three angle additions: cos(x+y) = cos x cos y − sin x sin y, sin(x+y) = sin x cos y + cos x sin y.</p>
+  <div class="fig" id="circ"><svg role="img" aria-label="Unit circle with the 16 twiddle factors of the selected row"></svg></div>
+  <p class="note">Filled dot: computed directly by lane q (colour = lane 0–3). Line: its three rotations by w<sup>4j</sup> to outputs q+4, q+8, q+12. Labels are output indices c.</p>
+ </div>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+ <div>
+  <h2>Angle addition in f32 stays 1000× below f16 rounding</h2>
+  <p class="note">Worst error of cos(nα), sin(nα) over α = 2πj/4096, j = 1 … 4095, for the n-th generated value (n = 1 is the directly computed one). Each lane's chain in the kernel is 4 values: 1 direct + 3 rotations.</p>
+  <div class="fig" id="err"><svg role="img" aria-label="Recurrence error against chain length"></svg></div>
+ </div>
+ <div>
+  <h2>B is the 16-point DFT matrix, as 32 × 32 real (G16)</h2>
+  <p class="note">G16[2a+u][2c+v] holds the 2 × 2 real block of w<sub>16</sub><sup>ac</sup>, so D = A·G16 puts Re and Im of each output in adjacent columns (one thread, registers i and i+1). 2 KB of f16 in shared memory, loaded once.</p>
+  <div class="fig" id="g16fig" style="min-height:340px"><svg role="img" aria-label="Heat map of the 32 by 32 real DFT matrix"></svg></div>
+ </div>
+</div></section>
+
+<section class="band alt"><div class="wrap two">
+ <div>
+  <h2>Cost: 6.4× the arithmetic of butterflies, still memory-bound</h2>
+  <div class="scroll"><table id="cost"></table></div>
+  <p class="note" style="margin-top:10px">H100 SXM ridge points: 989 TFLOP/s f16 tensor ÷ 3.35 TB/s ≈ 295 FLOP/B; 67 TFLOP/s f32 ≈ 20 FLOP/B. Traffic counted as 8 B per point (f16 complex in and out, one pass).</p>
+ </div>
+ <div>
+  <h2>Accuracy: about 2× the f16 floor, about 4× better than cuFFT half</h2>
+  <div class="scroll"><table id="acc"></table></div>
+  <p class="note" style="margin-top:10px">Relative L2 error against numpy's double FFT of the same f16 input. Floor = the exact result rounded to f16, the best any f16 output can do. cuFFT half: measured on the H100 (section at the top), against cuFFT Z2Z.</p>
+ </div>
+</div></section>
+
+<section class="band alt" id="rw"><div class="wrap">
+<div class="flowhead">
+ <h2 style="margin:0">Read and write, stage by stage: every step without bank conflicts</h2>
+ <div role="group" aria-label="Size"><button id="rw16k" aria-pressed="true">N = 16384</button> <button id="rw4k" aria-pressed="false">N = 4096</button></div>
+</div>
+<p class="note" id="rwnote"></p>
+<div class="rwgrid">
+ <div>
+  <div class="steps" id="rwsteps" role="group" aria-label="Step"></div>
+  <div class="panel" style="margin-top:14px"><dl class="facts" id="rwfacts"></dl></div>
+  <div id="rwlayout" style="margin-top:14px"></div>
+ </div>
+ <div>
+  <div class="controls" style="margin-bottom:8px">
+   <button id="rwprev" aria-label="Previous phase">◀</button>
+   <input id="rwphase" type="range" min="0" max="15" value="0" aria-label="Phase" style="flex:1;min-width:120px">
+   <button id="rwnext" aria-label="Next phase">▶</button>
+   <span class="note" id="rwphlabel" style="min-width:12em"></span>
+  </div>
+  <div class="bankfig"><canvas id="rwcv" aria-label="Shared-memory buffer, 128 lines by 32 banks"></canvas></div>
+  <div class="legend">
+   <span><i class="sw" style="background:var(--pink)"></i>words touched by this instruction phase</span>
+   <span><i class="sw" style="background:#2b6aa3"></i>touched earlier in the step</span>
+   <span><i class="sw" style="background:var(--yel)"></i>bank conflict (none here)</span>
+  </div>
+ </div>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Decided, and still open before writing CUDA</h2>
+<ol>
+<li><b>Target: decided.</b> N = 16384 first (cuFFT: 2 kernels, 47% of copy), then 32768 (2 kernels, 42%), then 65536 = 16<sup>4</sup> (34%; 256 KB per signal, a 2-CTA cluster with distributed shared memory). 4096 and below: cuFFT is at memory speed; there we can only win on accuracy (1.5e-3 against our 4e-4).</li>
+<li><b>Data exchange between stages: decided</b>, for 4096 and 16384. Planar shared memory, A read by wgmma from shared memory, each stage writes the layout the next one reads, natural order in and out, no bank conflicts in any step. Radix 4 is fused into the planarize pass, on CUDA cores (adds, ±i, one twiddle).</li>
+<li><b>Pipeline for 16384.</b> 1 producer warpgroup (TMA), 2 consumer warpgroups sharing one signal (128 registers of D per thread, setmaxnreg 40 / 232); shared memory: work buffer 64 KB + input ring 2 × 64 KB + B 4 KB = 196 KB of 227. Per signal and SM: DRAM about 10,000 cycles, shared memory about 5,750, tensor cores about 1,500: memory-bound, as intended.</li>
+<li><b>Store wait.</b> The next signal is planarized into the work buffer only after the TMA store has read it (64 KB, at least about 500 cycles): about 5% idle. A separate output buffer does not fit beside a 2-slot ring; measure first.</li>
+<li><b>To confirm when coding.</b> The MN-major descriptor fields (LBO / SBO) against CUTLASS; the 5-dimensional TMA boxes against the driver's rules.</li>
+<li><b>Twiddle registers</b> (radix 4: W<sub>16384</sub><sup>n′r</sup>; stage 0: W<sub>256</sub><sup>n₁K₀</sup>; stage 1: W<sub>4096</sub><sup>n₀(K₀+16K₁)</sup>): starting values per thread once per CTA, the rest by angle addition in f32.</li>
+<li><b>Precision mode</b> (optional): hi + lo f16 splitting removes the rounding between stages, at about twice the tensor work, still under the ridge.</li>
+</ol>
+</div></section>
+
+<script>
+{
+const D = __DATA__;
+const N = 4096, R = 16, S = 3;
+const css = getComputedStyle(document.documentElement);
+const col = n => css.getPropertyValue(n).trim();
+const TILE = ['#1d4f7e', '#2b6aa3', '#3c84c4', '#5aa3dc'];
+const stride = s => N / R ** (s + 1);
+// row of point p in stage s: b, j, a; the row's 16 positions; GEMM row index and tile
+function rowOf(p, s) {
+  const st = stride(s), blk = R * st, b = Math.floor(p / blk), off = p % blk, j = off % st, a = Math.floor(off / st);
+  const pos = Array.from({length: R}, (_, k) => b * blk + j + st * k);
+  const row = b * st + j;
+  return {st, b, j, a, pos, row, tile: Math.floor(row / 64), len: blk};
+}
+const fmt = (x, d = 2) => x.toExponential(d).replace('e-', 'e−');
+// key figures (cuFFT measured, our numbers from the models)
+const BASE = __BASE__, F16 = __FLOW16__;
+const bget = (type, n) => BASE.rows.find(r => r.type === type && +r.N === n);
+const C = D.counts, E = D.errors.N4096_fwd;
+{
+  const b16 = bget('c16f', 16384), copy = +b16.copy_gbps;
+  document.getElementById('kpis').innerHTML = [
+    [Math.round(+b16.gbps).toLocaleString('en'), `GB/s: cuFFT half at N = 16384, measured (${Math.round(100 * b16.gbps / copy)}% of copy)`],
+    ['≈ ' + (Math.round(0.9 * copy / 100) * 100).toLocaleString('en'), `GB/s: our target, 90% of copy, about ${(0.9 * copy / b16.gbps).toFixed(1)}× (planned)`],
+    [`${b16.kernels} → 1`, 'kernels per transform: cuFFT → ours'],
+    [fmt(F16.errors.f16, 1), `our f16 error at 16384, model (cuFFT ${fmt(+b16.rel_error, 1)})`],
+    ['4 · 16³', 'radix 4 + three radix-16 wgmma stages'],
+    ['196 KB', 'shared memory per SM, of 227']
+  ].map(([v, t]) => `<div class="kpi"><b>${v}</b><span>${t}</span></div>`).join('');
+}
+// cuFFT baseline: chart and table
+{
+  const sizes = [...new Set(BASE.rows.map(r => +r.N))].sort((x, y) => x - y);
+  const kb = n => n >= 1048576 ? (n / 1048576) + 'M' : n >= 1024 ? (n / 1024) + 'K' : '' + n;
+  const copy = +bget('c16f', sizes[0]).copy_gbps;
+  document.getElementById('basetab').innerHTML = '<thead><tr><th>N</th><th class="n">half GB/s</th><th class="n">% copy</th><th class="n">kernels</th><th class="n">float GB/s</th><th class="n">half error</th></tr></thead><tbody>' +
+    sizes.map(n => { const h = bget('c16f', n), f = bget('c32f', n); return `<tr class="${n >= 16384 && n <= 65536 ? 'us' : ''}"><td>${kb(n)}</td><td class="n">${Math.round(+h.gbps).toLocaleString('en')}</td><td class="n">${Math.round(100 * h.gbps / h.copy_gbps)}</td><td class="n">${h.kernels}</td><td class="n">${f ? Math.round(+f.gbps).toLocaleString('en') : ''}</td><td class="n">${fmt(+h.rel_error, 1)}</td></tr>`; }).join('') + '</tbody>';
+  const bs = document.querySelector('#basefig svg');
+  const drawBase = () => {
+    const W = bs.clientWidth, H = bs.clientHeight, L = 52, Rm = W < 520 ? 14 : 92, T = 14, B = 34;
+    const x = i => L + (W - L - Rm) * i / (sizes.length - 1), y = v => T + (H - T - B) * (1 - v / 3200);
+    let o = '';
+    for (let v = 0; v <= 3000; v += 1000) o += `<line x1="${L}" x2="${W - Rm}" y1="${y(v)}" y2="${y(v)}" stroke="${col('--line')}"/><text x="${L - 8}" y="${y(v) + 5}" text-anchor="end">${v ? v / 1000 + 'K' : 0}</text>`;
+    sizes.forEach((n, i) => { if (W >= 520 || i % 2 === 0) o += `<text x="${x(i)}" y="${H - 10}" text-anchor="middle">${kb(n)}</text>`; });
+    const i16 = sizes.indexOf(16384), i64 = sizes.indexOf(65536);
+    o += `<rect x="${x(i16) - 8}" y="${T}" width="${x(i64) - x(i16) + 16}" height="${H - T - B}" fill="${col('--pink')}" fill-opacity=".08"/>`;
+    o += `<line x1="${L}" x2="${W - Rm}" y1="${y(copy)}" y2="${y(copy)}" stroke="${col('--ink')}" stroke-dasharray="3 5"/>`;
+    const ser = [['c32f', '--mute', 'cuFFT float', 2], ['c16f', '--pink', 'cuFFT half', 3]];
+    for (const [t, c, name, w] of ser) {
+      const pts = sizes.map((n, i) => `${x(i)},${y(+bget(t, n).gbps)}`).join(' ');
+      o += `<polyline points="${pts}" fill="none" stroke="${col(c)}" stroke-width="${w}"/>`;
+      sizes.forEach((n, i) => o += `<circle cx="${x(i)}" cy="${y(+bget(t, n).gbps)}" r="${w}" fill="${col(c)}"/>`);
+      if (Rm > 20) o += `<text x="${W - Rm + 8}" y="${y(+bget(t, sizes[sizes.length - 1]).gbps) + 5}" style="fill:${col(c)}">${name}</text>`;
+    }
+    if (Rm > 20) o += `<text x="${W - Rm + 8}" y="${y(copy) + 5}">copy</text>`;
+    o += `<text x="${(x(i16) + x(i64)) / 2}" y="${y(copy) + 26}" text-anchor="middle" style="fill:${col('--pink')}">first targets</text>`;
+    if (Rm <= 20) o += `<text x="${L + 6}" y="${H - B - 8}"><tspan style="fill:${col('--pink')}">half</tspan> · <tspan style="fill:${col('--mute')}">float</tspan> · dashed: copy</text>`;
+    bs.innerHTML = o;
+  };
+  new ResizeObserver(drawBase).observe(bs);
+}
+// maps
+const desc = ['stride 256: rows = columns of 16 points, 4 grid rows apart', 'stride 16: rows inside each 256-point block', 'stride 1: 16 neighbours; no twiddle after it'];
+document.getElementById('maps').innerHTML = [0, 1, 2].map(s => `<div class="map"><h3>Stage ${s}</h3><div class="sub">${desc[s]}</div><div class="cv"><canvas id="c${s}" tabindex="0" aria-label="Memory map of stage ${s}"></canvas></div></div>`).join('');
+let sel = 1234, stageSel = 0;
+const cvs = [0, 1, 2].map(s => document.getElementById('c' + s));
+function drawMap(s) {
+  const c = cvs[s], dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const cell = W / 64, r = rowOf(sel, s), hit = new Set(r.pos);
+  for (let p = 0; p < N; p++) {
+    const x = (p % 64) * cell, y = Math.floor(p / 64) * cell;
+    g.fillStyle = TILE[rowOf(p, s).tile];
+    g.fillRect(x, y, Math.max(cell - (cell > 4 ? 0.6 : 0), 1), Math.max(cell - (cell > 4 ? 0.6 : 0), 1));
+  }
+  const big = Math.max(cell * 1.9, 5);
+  for (const p of [...r.pos.filter(p => p !== sel), sel]) {
+    const x = (p % 64 + 0.5) * cell - big / 2, y = (Math.floor(p / 64) + 0.5) * cell - big / 2;
+    g.fillStyle = p === sel ? col('--yel') : col('--pink');
+    g.strokeStyle = col('--bg'); g.lineWidth = 1;
+    g.fillRect(x, y, big, big); g.strokeRect(x, y, big, big);
+  }
+}
+function drawMaps() { [0, 1, 2].forEach(drawMap); }
+const mapObs = new ResizeObserver(drawMaps); cvs.forEach(c => mapObs.observe(c));
+cvs.forEach((c, s) => {
+  c.addEventListener('click', e => {
+    const b = c.getBoundingClientRect(), cell = b.width / 64;
+    const x = Math.min(63, Math.floor((e.clientX - b.left) / cell)), y = Math.min(63, Math.floor((e.clientY - b.top) / cell));
+    setSel(y * 64 + x, s);
+  });
+  c.addEventListener('keydown', e => {
+    const d = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: 64, ArrowUp: -64}[e.key];
+    if (d) { e.preventDefault(); setSel((sel + d + N) % N, s); }
+  });
+});
+const ptIn = document.getElementById('pt');
+ptIn.addEventListener('input', () => { const v = parseInt(ptIn.value, 10); if (v >= 0 && v < N) setSel(v, stageSel); });
+[0, 1, 2].forEach(s => document.getElementById('s' + s).addEventListener('click', () => setSel(sel, s)));
+function setSel(p, s) {
+  sel = p; stageSel = s; ptIn.value = p;
+  [0, 1, 2].forEach(k => document.getElementById('s' + k).setAttribute('aria-pressed', String(k === s)));
+  drawMaps(); facts(); circle(); if (typeof drawGraph === 'function') drawGraph();
+  try { localStorage.setItem('r16sel', JSON.stringify([p, s])); } catch (e) {}
+}
+// detail facts
+function facts() {
+  const s = stageSel, r = rowOf(sel, s), rr = r.row % 64, w = rr >> 4, g = rr & 7, h = (rr & 15) >> 3, q = r.a % 4, m = r.a >> 2;
+  const out = r.pos[r.a], tw = s < S - 1 ? `w<sub>${r.len}</sub><sup>${r.j}·c</sup>, c = 0 … 15 (α = 2π·${r.j}/${r.len})` : 'none (last stage)';
+  const rows = [
+    ['Point', `${sel} is input a = ${r.a} of its row`],
+    ['Row', `b = ${r.b}, j = ${r.j}, stride ${r.st}; GEMM row ${r.row} of 256`],
+    ['Positions', r.pos.join(', ')],
+    ['wgmma tile', `${r.tile} of 4, tile row ${rr}`],
+    ['Threads', `warp ${w}, lanes ${4 * g}–${4 * g + 3}, register half ${h}`],
+    ['This output', `c = ${r.a} → lane ${4 * g + q}, registers ${4 * m + 2 * h}, ${4 * m + 2 * h + 1} (Re, Im); written to ${out}`],
+    ['Twiddle', tw],
+  ];
+  if (s === S - 1) rows.push(['Final place', `X[k] at digit-reversed position: k = ${digrev(sel)} lands at ${sel}`]);
+  document.getElementById('facts').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+}
+function digrev(p) { let o = 0; for (let i = 0; i < S; i++) { o = o * R + p % R; p = Math.floor(p / R); } return o; }
+// twiddle circle
+const circSvg = document.querySelector('#circ svg');
+const QC = ['--sky', '--pink', '--ink', '--yel'];
+function circle() {
+  const W = circSvg.clientWidth, H = circSvg.clientHeight, s = stageSel, r = rowOf(sel, s);
+  if (s === S - 1) { circSvg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle">Stage 2 has no twiddles (stride 1, j = 0)</text>`; return; }
+  const cx = W / 2, cy = H / 2, rad = Math.min(W, H) / 2 - 34;
+  const pt = c => { const a = -2 * Math.PI * ((r.j * c) % r.len) / r.len; return [cx + rad * Math.cos(a), cy - rad * Math.sin(a)]; };
+  let o = `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="none" stroke="${col('--line')}" stroke-width="1.5"/>`;
+  o += `<line x1="${cx - rad - 8}" y1="${cy}" x2="${cx + rad + 8}" y2="${cy}" stroke="${col('--line')}"/><line x1="${cx}" y1="${cy - rad - 8}" x2="${cx}" y2="${cy + rad + 8}" stroke="${col('--line')}"/>`;
+  for (let q = 0; q < 4; q++) {
+    const pts = [0, 1, 2, 3].map(m => pt(q + 4 * m));
+    o += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" stroke="${col(QC[q])}" stroke-width="2" opacity=".75"/>`;
+    pts.forEach((p, m) => {
+      o += `<circle cx="${p[0]}" cy="${p[1]}" r="${m ? 5 : 7}" fill="${m ? col('--bg2') : col(QC[q])}" stroke="${col(QC[q])}" stroke-width="2"/>`;
+    });
+  }
+  // labels, pushed outward; coinciding points share one label
+  const seen = new Map();
+  for (let c = 0; c < R; c++) { const k = (r.j * c) % r.len; seen.set(k, (seen.get(k) || []).concat(c)); }
+  for (const [k, cs] of seen) {
+    const a = -2 * Math.PI * k / r.len, lx = cx + (rad + 20) * Math.cos(a), ly = cy - (rad + 20) * Math.sin(a);
+    o += `<text x="${lx}" y="${ly + 5}" text-anchor="middle">${cs.length > 3 ? cs.slice(0, 2).join(',') + '…' : cs.join(',')}</text>`;
+  }
+  circSvg.innerHTML = o;
+}
+new ResizeObserver(circle).observe(circSvg);
+// recurrence error chart
+const errSvg = document.querySelector('#err svg');
+function errChart() {
+  const W = errSvg.clientWidth, H = errSvg.clientHeight, L = 58, Rm = W < 520 ? 16 : 128, T = 14, B = 40;
+  const rec = D.recurrence, n = rec.rotation_f32.length;
+  const lx = v => L + (W - L - Rm) * (Math.log2(v) / Math.log2(n));
+  const ly = v => T + (H - T - B) * (-Math.log10(Math.max(v, 1e-8)) - 1) / 7;
+  let o = '';
+  for (let e = -1; e >= -8; e--) { const y = ly(10 ** e); o += `<line x1="${L}" x2="${W - Rm}" y1="${y}" y2="${y}" stroke="${col('--line')}"/><text x="${L - 8}" y="${y + 5}" text-anchor="end">1e${e}</text>`; }
+  [1, 4, 16, 64, 256].forEach(v => o += `<text x="${lx(v)}" y="${H - 14}" text-anchor="middle">${v}</text>`);
+  o += `<text x="${W - Rm}" y="${H - 14}" text-anchor="end" dy="-18" style="fill:${col('--mute')}">n</text>`;
+  const x3 = lx(4); // n = 3 steps -> value index 3 = chain position 4
+  o += `<line x1="${x3}" x2="${x3}" y1="${T}" y2="${H - B}" stroke="${col('--yel')}" stroke-dasharray="4 4"/><text x="${x3 + 6}" y="${T + 16}" style="fill:${col('--yel')}">kernel: n = 4</text>`;
+  const series = [['rotation_f16', '--pink', 'angle add., f16'], ['chebyshev_f32', '--mute', 'Chebyshev, f32'], ['rotation_f32', '--sky', 'angle add., f32']];
+  series.forEach(([k, c, name]) => {
+    const v = rec[k], pts = v.map((e, i) => `${lx(i + 1)},${ly(e)}`).join(' ');
+    o += `<polyline points="${pts}" fill="none" stroke="${col(c)}" stroke-width="${k === 'rotation_f32' ? 3 : 2}"/>`;
+    if (Rm > 20) o += `<text x="${W - Rm + 6}" y="${ly(v[v.length - 1]) + 5}" style="fill:${col(c)}">${name}</text>`;
+  });
+  const yf = ly(rec.f16_rounding);
+  o += `<line x1="${L}" x2="${W - Rm}" y1="${yf}" y2="${yf}" stroke="${col('--ink')}" stroke-dasharray="2 5"/><text x="${L + 6}" y="${yf - 8}">f16 rounding of a twiddle ${fmt(rec.f16_rounding, 1)}</text>`;
+  if (Rm <= 20) o += `<text x="${L + 6}" y="${H - B - 8}"><tspan style="fill:${col('--sky')}">f32 rotation</tspan> · <tspan style="fill:${col('--pink')}">f16</tspan> · <tspan style="fill:${col('--mute')}">Chebyshev</tspan></text>`;
+  errSvg.innerHTML = o;
+}
+new ResizeObserver(errChart).observe(errSvg);
+// G16 heat map
+const gSvg = document.querySelector('#g16fig svg');
+function g16() {
+  const W = gSvg.clientWidth, H = gSvg.clientHeight, side = Math.min(W, H) - 30, cell = side / 32, x0 = (W - side) / 2, y0 = 4;
+  let o = '';
+  for (let a = 0; a < 16; a++) for (let c = 0; c < 16; c++) {
+    const ang = -2 * Math.PI * a * c / 16, re = Math.cos(ang), im = Math.sin(ang);
+    const blk = [[re, im], [-im, re]];
+    for (let u = 0; u < 2; u++) for (let v = 0; v < 2; v++) {
+      const val = blk[u][v], t = Math.abs(val), hue = val >= 0 ? col('--sky') : col('--pink');
+      o += `<rect x="${x0 + (2 * c + v) * cell}" y="${y0 + (2 * a + u) * cell}" width="${cell + .3}" height="${cell + .3}" fill="${hue}" fill-opacity="${(0.08 + 0.92 * t).toFixed(2)}"/>`;
+    }
+  }
+  o += `<text x="${x0}" y="${y0 + side + 20}">rows k = 2a+u (A columns)</text><text x="${x0 + side}" y="${y0 + side + 20}" text-anchor="end"><tspan style="fill:${col('--sky')}">+</tspan> / <tspan style="fill:${col('--pink')}">−</tspan></text>`;
+  gSvg.innerHTML = o;
+}
+new ResizeObserver(g16).observe(gSvg);
+// tables
+document.getElementById('cost').innerHTML = '<thead><tr><th>Approach (N = 4096)</th><th class="n">FLOP/pt</th><th class="n">FLOP/B</th></tr></thead><tbody>' + [
+  ['Butterflies, CUDA cores (5 N log₂N)', 60, 7.5, ''], ['Radix-16 wgmma, 3 stages (this plan)', 384, 48, 'us'], ['Radix-64 wgmma, 2 stages (dropped)', 1024, 128, ''], ['Dense 4096 DFT as one GEMM', 16384, 2048, '']
+].map(([a, f, b, c]) => `<tr class="${c}"><td>${a}</td><td class="n">${f.toLocaleString('en')}</td><td class="n">${b.toLocaleString('en')}</td></tr>`).join('') + '</tbody>';
+const er = D.errors;
+document.getElementById('acc').innerHTML = '<thead><tr><th>Case</th><th class="n">our f16 model</th><th class="n">cuFFT half</th><th class="n">f16 floor</th></tr></thead><tbody>' +
+  Object.entries(er).map(([k, v]) => { const n = +k.match(/N(\d+)/)[1], c = k.includes('fwd') ? bget('c16f', n) : null;
+    return `<tr><td>${k.replace('N', 'N = ').replace('_fwd', ', forward').replace('_inv', ', inverse')}</td><td class="n">${fmt(v.f16_recurrence)}</td><td class="n">${c ? fmt(+c.rel_error) : ''}</td><td class="n">${fmt(v.f16_output_rounding_floor)}</td></tr>`; }).join('') +
+  `<tr class="us"><td>N = 16384, forward (dataflow16k)</td><td class="n">${fmt(F16.errors.f16)}</td><td class="n">${fmt(+bget('c16f', 16384).rel_error)}</td><td class="n">${fmt(F16.errors.floor)}</td></tr></tbody>`;
+// pipeline strip (N = 16384)
+document.getElementById('pipe').innerHTML = [
+  ['Load', 'TMA: global → staging, 64 KB per signal (f16 complex)'],
+  ['Radix 4 + planarize', '4-point DFT over the quarters n₃ (adds, ±i), × W<sub>16384</sub><sup>n′r</sup>, split re / im; CUDA cores'],
+  ['Stage 0', 'A: 1024 rows (16 tiles × 64)<br><span class="bop">B: DFT16 (G16)</span><br>D (f32) × W<sub>256</sub><sup>n₁K₀</sup> → f16'],
+  ['Stage 1', 'A: 1024 rows<br><span class="bop">B: DFT16 (G16)</span><br>D (f32) × W<sub>4096</sub><sup>n₀(K₀+16K₁)</sup> → f16'],
+  ['Stage 2', 'A: 1024 rows<br><span class="bop">B: DFT16 (G16)</span><br>D (f32) → f16, natural order X[r + 4k′]'],
+  ['Store', 'TMA store, 5-dim box → global']
+].map(([t, d]) => `<div class="st"><b>${t}</b>${d}</div>`).join('<span class="ar" aria-hidden="true">→</span>');
+// flow graphs: 16 x 16 (frequency / time) and 4 x 16 (the structure of 16384 = 4 x 4096)
+const gSvgEl = document.getElementById('graph'), gWrap = document.getElementById('gwrap');
+const ROW = 16, GTOP = 46;
+let gMode = 'dif';
+const rev256 = p => (p % 16) * 16 + Math.floor(p / 16);
+function gcfg() {
+  const strided = (j, r) => Array.from({length: r}, (_, a) => j + 16 * a), block = b => Array.from({length: 16}, (_, a) => 16 * b + a);
+  if (gMode === 'mix') return {n: 64, title: 'Mixed-radix flow graph, N = 64 = 4 × 16 (like 16384 = 4 × 4096)',
+    pos0: j => strided(j, 4), g0: p => p % 16, k0: 16, pos1: block, g1: p => p >> 4, k1: 4,
+    tw: p => ((p % 16) * (p >> 4)) % 64, twBase: 'W = W₆₄', twOn0: true,
+    inLab: p => p, outLab: p => (p >> 4) + 4 * (p & 15),
+    h0: 'stage 0: 16 radix-4 dragonflies, stride 16', h0b: '4-point DFT: adds, ±i (CUDA cores)',
+    h1: 'stage 1: 4 dragonflies of 16, stride 1', h1b: 'each = A row · B (DFT16)',
+    note: 'Radix 4 first, over the four quarters (stride N/4), then each output line is multiplied by W<sub>64</sub><sup>j·r</sup> (for 16384: W<sub>16384</sub><sup>n′·r</sup>), then one FFT of N/4 points per r: here a single radix-16 stage, for 16384 the three stages of 4096. Output X[r + 4k′]: r = position / 16, k′ = position % 16. The kernel writes it straight into natural order in its last stage. Pink: the dragonflies of the selected point; click a row to select.'};
+  const dit = gMode === 'dit';
+  return {n: 256, title: 'Radix-16 FFT flow graph, N = 256 = 16 × 16',
+    pos0: dit ? block : j => strided(j, 16), g0: p => dit ? p >> 4 : p % 16, k0: 16,
+    pos1: dit ? j => strided(j, 16) : block, g1: p => dit ? p % 16 : p >> 4, k1: 16,
+    tw: p => ((p % 16) * (p >> 4)) % 256, twBase: 'W = W₂₅₆', twOn0: !dit,
+    inLab: p => dit ? rev256(p) : p, outLab: p => dit ? p : rev256(p),
+    h0: `stage 0: 16 dragonflies, stride ${dit ? 1 : 16}`, h0b: 'each = A row · B (DFT16)',
+    h1: `stage 1: 16 dragonflies, stride ${dit ? 16 : 1}`, h1b: 'each = A row · B (DFT16)',
+    note: dit
+      ? 'Decimation in time: inputs in digit-reversed order (left labels are n of x[n]), outputs natural. Stage 0 has stride 1 and no twiddle; each line into stage 1 is multiplied by W<sub>256</sub><sup>j·a</sup> <b>before</b> the dragonfly, i.e. on the A side. Each dragonfly is still one row of A times <b>B</b>, the 16-point DFT matrix. Pink: the dragonflies of the selected point.'
+      : 'Decimation in frequency: inputs in natural order, outputs digit-reversed. Each dragonfly is one 16-point DFT (every input a to every output c with weight w<sub>16</sub><sup>ac</sup>): one row of A times <b>B</b>, the 16-point DFT matrix. Each line out of stage 0 is multiplied by W<sub>256</sub><sup>j·c</sup> <b>after</b> the dragonfly, i.e. on D (blank = 1). For 4096: one more stage in front, stride 256, twiddles W<sub>4096</sub><sup>j·c</sup>. Pink: the dragonflies of the selected point; click a row to select.'};
+}
+function drawGraph() {
+  const G = gcfg(), GN = G.n;
+  const W = Math.max(gWrap.clientWidth - 2, 720), H = GTOP + GN * ROW + 12;
+  gSvgEl.setAttribute('width', W); gSvgEl.setAttribute('height', H); gSvgEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const y = p => GTOP + (p + 0.5) * ROW;
+  const xIn = 62, twW = 78, outW = 74, span = (W - xIn - 10 - twW - outW - 10) / 2;
+  const s0a = xIn + 10, s0b = s0a + span, s1a = s0b + twW, s1b = s1a + span;
+  const p0 = Math.floor(sel % GN), j0 = G.g0(p0), b1 = G.g1(p0);
+  const sky = col('--sky'), pink = col('--pink'), mute = col('--mute'), line = col('--line'), yel = col('--yel');
+  let o = '';
+  const hd = (x, t, anchor = 'middle', yy = 18) => `<text x="${x}" y="${yy}" text-anchor="${anchor}" style="fill:${mute}">${t}</text>`;
+  o += hd(xIn - 4, 'x[n]', 'end') + hd((s0a + s0b) / 2, G.h0) + hd((s0b + s1a) / 2, G.twBase) + hd((s1a + s1b) / 2, G.h1) + hd(s1b + 8, 'X[k]', 'start');
+  o += hd((s0a + s0b) / 2, G.h0b, 'middle', 36) + hd((s1a + s1b) / 2, G.h1b, 'middle', 36);
+  let rows = '';
+  for (let p = 0; p < GN; p++) rows += `M${xIn} ${y(p)}H${s0a}M${s0b} ${y(p)}H${s1a}M${s1b} ${y(p)}H${s1b + 6}`;
+  o += `<path d="${rows}" stroke="${line}" fill="none"/>`;
+  const fly = (x0, x1, pos) => { let d = ''; for (const pa of pos) for (const pc of pos) d += `M${x0} ${y(pa)}L${x1} ${y(pc)}`; return d; };
+  for (let k = 0; k < G.k0; k++) o += `<path d="${fly(s0a, s0b, G.pos0(k))}" stroke="${sky}" stroke-opacity="${G.n === 64 ? .35 : .16}" fill="none"/>`;
+  for (let k = 0; k < G.k1; k++) o += `<path d="${fly(s1a, s1b, G.pos1(k))}" stroke="${sky}" stroke-opacity=".16" fill="none"/>`;
+  o += `<path d="${fly(s0a, s0b, G.pos0(j0))}" stroke="${pink}" stroke-opacity=".8" stroke-width="1.4" fill="none"/>`;
+  o += `<path d="${fly(s1a, s1b, G.pos1(b1))}" stroke="${pink}" stroke-opacity=".75" stroke-width="1.2" fill="none"/>`;
+  for (let p = 0; p < GN; p++) {
+    const hi0 = G.g0(p) === j0, hi1 = G.g1(p) === b1;
+    o += `<text x="${xIn - 4}" y="${y(p) + 4}" text-anchor="end" style="fill:${p === p0 ? yel : hi0 ? pink : mute}">${G.inLab(p)}</text>`;
+    for (const [x, h] of [[s0a, hi0], [s0b, hi0], [s1a, hi1], [s1b, hi1]])
+      o += `<circle cx="${x}" cy="${y(p)}" r="2.2" fill="${h ? pink : sky}"/>`;
+    const e = G.tw(p);
+    if (e) o += `<text x="${s0b + 8}" y="${y(p) + 4}" style="fill:${(G.twOn0 ? hi0 : hi1) ? yel : mute}">×W<tspan dy="-6" style="font-size:11px">${e}</tspan></text>`;
+    o += `<text x="${s1b + 8}" y="${y(p) + 4}" style="fill:${hi1 ? pink : mute}">X[${G.outLab(p)}]</text>`;
+  }
+  gSvgEl.innerHTML = o;
+  document.getElementById('gnote').innerHTML = G.note;
+  document.getElementById('gtitle').textContent = G.title;
+}
+[['dif', 'gdif'], ['dit', 'gdit'], ['mix', 'gmix']].forEach(([m, id]) => document.getElementById(id).addEventListener('click', () => {
+  gMode = m;
+  for (const [mm, ii] of [['dif', 'gdif'], ['dit', 'gdit'], ['mix', 'gmix']]) document.getElementById(ii).setAttribute('aria-pressed', String(mm === m));
+  drawGraph();
+}));
+const graphObs = new ResizeObserver(drawGraph); graphObs.observe(gWrap);
+gSvgEl.addEventListener('click', e => {
+  const b = gSvgEl.getBoundingClientRect(), p = Math.floor((e.clientY - b.top - GTOP) / ROW);
+  if (p >= 0 && p < gcfg().n) setSel(p, stageSel);
+});
+// read / write per stage, N = 4096 (dataflow_model.py) or 16384 (dataflow16k.py)
+const F = __FLOW__;
+{
+  const SIZES = {
+    4096: {F, plane: 8192, tiles: 4, note: `From <code>py/dataflow_model.py</code>: one signal (16 KB), one consumer warpgroup. Data stay planar (RE plane, IM plane) between the stages; each stage writes the layout the next one reads, so the output lands in natural order. A random signal moved through every address below: relative error ${fmt(F.errors.exact, 1)} exact, ${fmt(F.errors.f16, 1)} with f16 storage. Slider: the first 16 instructions of warps 0 and 1.`},
+    16384: {F: F16, plane: 32768, tiles: 16, note: `From <code>py/dataflow16k.py</code>: one signal (64 KB), two consumer warpgroups. Radix 4 is fused into the planarize pass; the four 4096-point FFTs run as one GEMM of 1024 rows (16 tiles), and the last stage writes X[r + 4k′] in natural order. A random signal moved through every address: relative error ${fmt(F16.errors.exact, 1)} exact, ${fmt(F16.errors.f16, 1)} with f16 storage (floor ${fmt(F16.errors.floor, 1)}). Slider: the instructions of warp 0 in tile 0 (every other warp and tile is an XOR-translate with the same banks).`}
+  };
+  let size = 16384, cur = 0, ph = 0;
+  const S = () => SIZES[size], steps = () => S().F.steps;
+  const plain = {'Load': 'TMA writes the signal into staging, 128 B per line',
+    'Planarize: read': 'each lane reads 4 consecutive complex values (16 B)',
+    'Planarize: write': 'each lane writes 4 re or 4 im halves (8 B) into layout 0',
+    'Store': 'TMA reads staging out, 128 B per line'};
+  const box = document.getElementById('rwsteps');
+  const firstWrite = () => steps().findIndex(st => st.name.startsWith('Stage 0: write'));
+  function buttons() {
+    box.innerHTML = steps().map((st, i) => `<button data-i="${i}" aria-pressed="${i === cur}">${st.name.replace('Radix 4 + planarize', 'Radix 4')}</button>`).join('');
+  }
+  box.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; cur = +b.dataset.i; ph = 0; upd(); });
+  [[16384, 'rw16k'], [4096, 'rw4k']].forEach(([n, id]) => document.getElementById(id).addEventListener('click', () => {
+    size = n; cur = firstWrite(); ph = 0;
+    document.getElementById('rw16k').setAttribute('aria-pressed', String(n === 16384));
+    document.getElementById('rw4k').setAttribute('aria-pressed', String(n === 4096));
+    buttons(); upd();
+  }));
+  const sl = document.getElementById('rwphase');
+  sl.addEventListener('input', () => { ph = +sl.value; draw(); });
+  document.getElementById('rwprev').addEventListener('click', () => { ph = (ph + nPh() - 1) % nPh(); draw(); });
+  document.getElementById('rwnext').addEventListener('click', () => { ph = (ph + 1) % nPh(); draw(); });
+  const isRead = st => st.name.includes('read A');
+  // wgmma reads: one phase per (tile, plane) = 2 swizzle atoms = 2 KB
+  const readPhases = () => { const out = []; for (let t = 0; t < S().tiles; t++) for (let u = 0; u < 2; u++) { const a = []; for (let o = 0; o < 2048; o += 16) a.push([u * S().plane + t * 2048 + o, 16]); out.push(a); } return out; };
+  const phases = () => isRead(steps()[cur]) ? readPhases() : steps()[cur].phases;
+  const nPh = () => phases().length;
+  function phLabel(st, k) {
+    const n = st.name;
+    if (isRead(st)) return `tile ${k >> 1}, ${k & 1 ? 'IM' : 'RE'} plane: one k16 step of wgmma`;
+    if (n === 'Load' || n === 'Store') return `lines ${8 * k}–${8 * k + 7}`;
+    if (n === 'Planarize: read') return `instruction ${k}: n = ${128 * k} … ${128 * k + 127}`;
+    if (n === 'Planarize: write') return `instruction ${k >> 1}, ${k & 1 ? 'IM' : 'RE'} plane`;
+    if (n === 'Radix 4 + planarize: read') return `quarter n₃ = ${k}: lane L reads n′ = 4L … 4L + 3`;
+    if (n === 'Radix 4 + planarize: write') return `n′ = 4L + ${k >> 1}, ${k & 1 ? 'IM' : 'RE'} plane: r = 0…3 per lane`;
+    const rows = (k >> 2) & 1 ? '8–15' : '0–7';
+    if (n === 'Stage 2: write') return `warp ${k >> 3}, rows ${rows}, c = ${((k >> 1) & 1) ? 8 : 0} + 2q + ${k & 1}: 32 lanes, (re, im)`;
+    if (st.instr.startsWith('st.b32')) return `warp 0, rows ${rows}, ${(k >> 1) & 1 ? 'IM' : 'RE'}, c = ${(k & 1) * 8} + 2q, +1: 32 lanes`;
+    return `warp ${k >> 3}, rows ${rows}, ${(k >> 1) & 1 ? 'IM' : 'RE'}, c ${k & 1 ? '8–15' : '0–7'}: one 8×8 matrix`;
+  }
+  function upd() {
+    box.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', String(i === cur)));
+    document.getElementById('rwnote').innerHTML = S().note;
+    const st = steps()[cur];
+    sl.max = nPh() - 1; sl.value = ph;
+    const wf = st.wavefronts == null ? 'conflict-free by construction (hardware swizzle atom)' : `${st.wavefronts} for ${st.ideal} ideal (${(st.bytes / 1024).toFixed(0)} KB)`;
+    const instr = st.instr === 'st.b32' ? 'st.shared.b32 (pairs c, c + 1)' : st.instr;
+    const rows = [['Buffer', st.buffer], ['Instruction', instr], ['What', plain[st.name] || st.note], ['Wavefronts, whole step', wf]];
+    document.getElementById('rwfacts').innerHTML = rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
+    const m = st.name.match(/Stage (\d): (read|write)/);
+    const li = m ? (m[2] === 'read' ? +m[1] : +m[1] + 1) : -1;
+    const FF = S().F;
+    let lt = '';
+    if (li >= 0 && li <= 2) {
+      const L = FF.layouts[li];
+      lt = `<p class="note" style="margin:0 0 6px">${m[2] === 'read' ? 'Reads' : 'Writes into'} layout ${li}: where each row bit goes (m = row in the 64-row tile, t = tile). Plane, a / 8 and a % 8 pick the atom and its 128 B line; the 16 B chunk is XORed with a % 8.</p><div class="scroll"><table class="lt"><thead><tr><th>bit</th>${L.map(r => `<td>${r.bit}</td>`).join('')}</tr></thead><tbody><tr><th>slot</th>${L.map(r => `<td>${r.slot}</td>`).join('')}</tr></tbody></table></div>`;
+    } else if (li === 3 || st.name === 'Store') {
+      lt = `<p class="note" style="margin:0">TMA store box (staging out): dim 0 = one 128 B line (k bits 0–4), then ${FF.out_dims.map(d => 'k bits ' + d[0] + (d.length > 1 ? '–' + d[d.length - 1] : '')).join(', then ')}.</p>`;
+    }
+    document.getElementById('rwlayout').innerHTML = lt;
+    draw();
+  }
+  const cv = document.getElementById('rwcv');
+  function draw() {
+    const st = steps()[cur], P = phases();
+    ph = Math.min(ph, P.length - 1); sl.value = ph;
+    document.getElementById('rwphlabel').textContent = `${ph + 1} / ${P.length}: ${phLabel(st, ph)}`;
+    const lines = 2 * S().plane / 128;
+    cv.parentElement.style.height = Math.round(Math.min(760, Math.max(480, lines * 1.5))) + 'px';
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const top = 18, left = 44, cw = (W - left - 4) / 32, rh = (H - top - 4) / lines;
+    g.fillStyle = col('--bg'); g.fillRect(0, 0, W, H);
+    g.font = '12px "Hanken Grotesk", sans-serif'; g.fillStyle = col('--mute'); g.textAlign = 'center';
+    for (let b = 0; b < 32; b += 4) g.fillText('b' + b, left + (b + 2) * cw, 13);
+    g.textAlign = 'right';
+    const work = st.buffer === 'work', step = lines / 8;
+    for (let l = 0; l < lines; l += step) g.fillText(work ? (l < lines / 2 ? 'RE' : 'IM') + ' t' + ((l % (lines / 2)) >> 4) : 'L' + l, left - 4, top + (l + step / 2) * rh + 4);
+    g.fillStyle = '#0f3358';
+    const ch = Math.max(rh - (rh > 2 ? 0.6 : 0.2), 0.6);
+    for (let l = 0; l < lines; l++) for (let b = 0; b < 32; b++) g.fillRect(left + b * cw + 0.5, top + l * rh, cw - 1, ch);
+    // small rows (16K: 512 lines): the touched words are drawn taller and their lines marked in the margin
+    const fill = (acc, color, hmin, mark) => { g.fillStyle = color; for (const [a, n] of acc) for (let w = a >> 2; w <= (a + n - 1) >> 2; w++) { const l = w >> 5, b = w & 31, hh = Math.max(ch, hmin);
+      g.fillRect(left + b * cw + 0.5, top + l * rh + ch / 2 - hh / 2, cw - 1, hh); if (mark) g.fillRect(left - 9, top + l * rh + ch / 2 - hh / 2, 6, hh); } };
+    for (let k = 0; k < ph; k++) fill(P[k], '#2b6aa3', rh < 2 ? 2 : 1.2, false);
+    fill(P[ph], col('--pink'), rh < 2 ? 4 : 1.2, rh < 2);
+    if (!isRead(st)) {
+      const banks = {}; for (const [a, n] of P[ph]) for (let w = a >> 2; w <= (a + n - 1) >> 2; w++) (banks[w & 31] = banks[w & 31] || new Set()).add(w);
+      const ideal = Math.ceil(P[ph].reduce((s, [, n]) => s + n, 0) / 128), worst = Math.max(...Object.values(banks).map(x => x.size));
+      if (worst > ideal) { g.fillStyle = col('--yel'); for (const [b, set] of Object.entries(banks)) if (set.size > ideal) g.fillRect(left + b * cw, 2, cw, 4); }
+    }
+    g.strokeStyle = col('--line'); g.lineWidth = 1;
+    for (let l = step; l < lines; l += step) { g.beginPath(); g.moveTo(left, top + l * rh); g.lineTo(W - 4, top + l * rh); g.stroke(); }
+  }
+  new ResizeObserver(draw).observe(cv);
+  cur = firstWrite(); buttons(); upd();
+}
+// restore the last selection
+try { const v = JSON.parse(localStorage.getItem('r16sel')); if (v) { sel = v[0]; stageSel = v[1]; } } catch (e) {}
+setSel(sel, stageSel);
+}
+</script>
+</body></html>

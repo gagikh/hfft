@@ -1,0 +1,163 @@
+\chapter{The 16384-point kernel: \file{src/fft16k\_wgmma.cu}}
+\label{ch:k16}
+
+This is the kernel the other two build on. Read it with the source open; this chapter follows the
+file from the top.
+
+\section{Shape of the kernel}
+\begin{itemize}
+\item \emph{Grid}: $\min(\text{batch}, \#\text{SMs})$ blocks, persistent: block $b$ does signals
+  $b, b+\text{grid}, \ldots$
+\item \emph{Block}: 384 threads. Warpgroup 0 is the producer, warpgroups 1 and 2 the consumers.
+\item \emph{Shared memory} (Figure~\ref{fig:smem16k}): two slots (the ring) at 0 and 64\,KB, the work
+  buffer at 128\,KB, the DFT matrix at 192\,KB (4\,KB reserved, 2\,KB used), four mbarriers after it:
+  \code{full[2]} and \code{empty[2]}. Total 196\,KB plus 1\,KB slack for the alignment.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.62\textwidth]{smem16k.pdf}
+\caption{Shared memory of a 16384-point block, to scale, and the path of a signal through it.}
+\label{fig:smem16k}
+\end{figure}
+
+\section{Start-up}
+\begin{lstlisting}
+extern __shared__ uint8_t dyn_smem[];
+auto *smem = aligned_smem(dyn_smem);          // 1024 B aligned (TMA / wgmma swizzle atoms)
+auto *full = bars;  auto *empty = bars + 2;
+if (0 == tid) {
+    mbar_init(&full[0], 1);  mbar_init(&full[1], 1);    // 1 arrival (+ the TMA bytes)
+    mbar_init(&empty[0], 1); mbar_init(&empty[1], 1);   // 1 arrival (consumer 0)
+    asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
+}
+__syncthreads();      // the last time all 384 threads synchronize
+\end{lstlisting}
+After this the warpgroups go separate ways and never meet again: the producer returns when it has
+issued its last load, the consumers run to the end.
+
+\section{The producer}
+\begin{lstlisting}
+setmaxnreg_dec<PRODUCER_REGS>();              // give registers to the consumers
+if (0 == tid) {                               // one thread does all the work
+    for (auto i = 0;; ++i) {
+        const auto signal = int(blockIdx.x) + i * int(gridDim.x);
+        if (signal >= batch) break;
+        const auto s = i & 1;                                   // slot
+        mbar_wait(&empty[s], ((i >> 1) & 1) ^ 1);               // slot free (first use: passes)
+        mbar_arrive_expect_tx(&full[s], BYTES);                 // expect 64 KB
+        tma_load_3d(smem + RING + s * BYTES, &map_in, &full[s], 0, 0, signal << 1);
+    }
+}
+return;
+\end{lstlisting}
+Signal $i$ goes to slot $i \bmod 2$; it is that slot's use number $\lfloor i/2\rfloor$, hence the
+parities. The load completes on \code{full[s]} by its byte count.
+
+\section{The consumers, signal by signal}
+\begin{lstlisting}
+setmaxnreg_inc<CONSUMER_REGS>();
+build_b(smem + B_OFFSET, ctid);  fence_proxy_async();  consumer_sync();
+float d[8][16];                                   // the accumulators: 128 registers
+for (auto i = 0;; ++i) {
+    ...
+    mbar_wait(&full[s], (i >> 1) & 1);            // (1) signal i is in slot s
+    radix4(slot, work_addr, ctid);                // (2) slot -> work buffer, layout 0
+    if (0 == ctid && 0 < i) {
+        bulk_wait_read<0>();                      // (3) the store of signal i-1 has read slot s^1
+        mbar_arrive(&empty[s ^ 1]);               //     -> the producer may load signal i+1 there
+    }
+    fence_proxy_async();  consumer_sync();        // (4) layout 0 complete, visible to wgmma
+    stage_mma(d, work_addr, b_addr, g);           // (5) stage 0 GEMM (reads all 16 tiles)
+    consumer_sync();                              // (6) both warpgroups have read: overwrite ok
+    stage0(d, work_addr, g, warp, lane);          // (7) twiddles, layout 1
+    fence_proxy_async();  consumer_sync();
+    stage_mma(...); consumer_sync(); stage1(...); fence_proxy_async(); consumer_sync();
+    stage_mma(...); consumer_sync();
+    stage2(d, smem_u32(slot), g, warp, lane);     // (8) result into slot s, store order
+    fence_proxy_async();  consumer_sync();
+    if (0 == ctid) {
+        tma_store_5d(&map_out, slot, 0, 0, 0, 0, signal << 1);   // (9) slot -> global
+        bulk_commit();
+    }
+}
+if (0 == ctid) bulk_wait<0>();                    // the last stores complete before exit
+\end{lstlisting}
+Why each synchronization is needed:
+\begin{enumerate}
+\item The data of signal $i$ must have landed. Parity: use $\lfloor i/2\rfloor$ of slot $s$.
+\item The radix-4 front reads the slot with ordinary loads (16\,B per access) and writes layout 0
+  (8\,B per plane per access); Section~\ref{sec:radix4}.
+\item The slot is reused only after the TMA store of the previous signal has \emph{read} it. Only
+  consumer 0 issued that store, so only it can wait for it; it then releases the slot. Placing the
+  release here (and not at the end of the signal) lets the producer load signal $i+1$ during the
+  three stages of signal $i$: the load is never on the critical path
+  (Figure~\ref{fig:timeline16k}).
+\item Every consumer's layout-0 writes must be done and visible to the async proxy before any
+  \wgmma reads them: the writers fence, then everybody meets.
+\item \code{stage\_mma} waits for its own \wgmma only.
+\item The stages run \emph{in place}: the next layout overwrites the tiles this stage read. A
+  warpgroup may overwrite tiles the other warpgroup is still reading, so both must have finished
+  their GEMMs first.
+\item As (4), for the next stage.
+\item Stage 2 writes the result into slot $s$, whose input the front has already consumed.
+\item One thread issues the store; the slot is released for reuse at (3) of the next signal.
+\end{enumerate}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{barriers16k.pdf}
+\caption{The synchronization of one signal.}
+\label{fig:barriers16k}
+\end{figure}
+
+\section{The radix-4 front}
+\label{sec:radix4}
+Thread \code{ctid} handles $n' = 4(\text{ctid} + 256j) + e$, $j,e<4$: 16 values of $n'$, each with its
+4 inputs $x_{n'+4096n_3}$. For each $j$ it loads 4 times 16\,B (one per $n_3$: the 4 consecutive
+$n'$ of one quarter), computes the 4-point DFT with additions only
+($y_1 = x_0 - i x_1 - x_2 + i x_3$ etc.), multiplies by $W_{16384}^{n'r}$ and writes the four $r$ of
+one $n'$ as 8 bytes per plane, because in layout 0 the bits of $r$ are the lowest row slots
+$m_0, m_1$. Twiddles: one \code{twiddle<14>()} per thread for the first $n'$, then recurrences over
+$e$ (times $W^1$), $j$ (times $W^{1024}$) and $r$ ($W^{2n'} = W^{n'}W^{n'}$). The code comments name
+each recurrence.
+
+\section{Host side}
+\paragraph{Tensor maps.} The load map views the input as 128\,B lines: dimensions
+$\{32, 256, 2\cdot\text{batch}\}$ (elements of 4\,B per line, lines per half-signal, half-signals),
+strides $\{128, 32768\}$, box $\{32, 256, 2\}$: one box is one signal, 64\,KB, in natural order,
+swizzled; signal $s$ is at coordinate $2s$. The store map has five dimensions:
+\begin{lstlisting}
+const uint64_t dims[5]    = {32, 4, 32, 2, 2 * batch};
+const uint64_t strides[4] = {8192, 256, 128, 32768};   // bytes, of dims 1..4
+const uint32_t box[5]     = {32, 4, 32, 2, 2};
+\end{lstlisting}
+TMA walks the box with dimension 0 fastest and reads shared memory linearly, so shared line
+$L = d_1 + 4d_2 + 128d_3 + 256d_4$ (128\,B each) goes to global byte
+$4d_0 + 8192d_1 + 256d_2 + 128d_3 + 32768d_4$. \code{store\_offset(i)} is exactly the inverse: it
+tells stage 2 where to put output $i$ so that it lands at position $i$. Why not store in natural
+order directly? Because stage 2's fragment layout, written in natural order, would hit the same
+banks; this order is the conflict-free one the model found.
+
+\paragraph{\code{prepare()}} runs once per process: it raises the kernel's dynamic shared memory
+limit to 197\,KB (\code{cudaFuncAttributeMaxDynamicSharedMemorySize}), checks the register count
+against \code{HANDOVER\_REGS} and reads the SM count. \code{launch()} builds the two maps (they are
+cheap, 128\,B each, made per call because they contain the buffer addresses) and launches.
+
+\paragraph{API.} \code{forward()} is the transform. \code{debug(in, batch, stop, dump)} runs up to
+the radix-4 front or stage 0 or 1 and copies the work buffer of every signal to \code{dump}: the
+tests decode it with \code{fft16k\_t::work\_offset()} and compare with a host model step by step.
+\code{timed()} records the clock stamps.
+
+\section{Clock stamps}
+With \code{timing != nullptr} consumer thread 0 writes \code{clock64()} at the 16 phase boundaries
+of every signal (\code{fft16k\_t::phase\_t}). \code{fft16kPhases} prints the median cycles per phase;
+Figure~\ref{fig:timeline16k} draws them. The stamps are ordered with the code around them, so they
+change the schedule slightly (once they even removed a register spill, Chapter~\ref{ch:lessons}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{timeline16k.pdf}
+\caption{Two signals on one SM, from the measured phase medians.}
+\label{fig:timeline16k}
+\end{figure}

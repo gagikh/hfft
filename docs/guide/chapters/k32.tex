@@ -1,0 +1,77 @@
+\chapter{The 32768-point kernel: \file{src/fft32k\_wgmma.cu}}
+\label{ch:k32}
+
+A 32768-point signal is 128\,KB: it does not fit one block next to a work buffer and a second slot.
+The kernel splits it across a \emph{thread block cluster} of two blocks, on two SMs of one GPC
+(Chapter~\ref{ch:words}). Each block has the 16384-point block's warp roles, shared memory and
+stages; what is new is the split of the work (Chapter~\ref{ch:fft}) and the exchange.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{cluster32k.pdf}
+\caption{(a) Who computes what; (b) the measured phases of both blocks.}
+\label{fig:cluster32k}
+\end{figure}
+
+\section{Launch shape}
+\begin{lstlisting}
+extern "C" __global__ void __cluster_dims__(2, 1, 1) __launch_bounds__(THREADS, 1)
+    hfft_fft32k_kernel(map_in, map_out, batch, debug, dump, timing)
+...
+const auto d = int(cluster_rank());          // 0 or 1: which half of the work
+const auto peer = uint32_t(d ^ 1);
+const auto cluster = int(blockIdx.x) >> 1;   // cluster b does signals b, b + clusters, ...
+\end{lstlisting}
+The grid is $2\times$ the number of clusters that fit at once (\code{fft32k\_t::clusters()}).
+
+\section{Barriers}
+Besides \code{full[2]} and \code{empty[2]} each block has two barriers the \emph{peer} arrives on:
+\begin{description}
+\item[A] ``my front's data are in your work buffer'': the peer's four $r$ have arrived, so the
+  warpgroup whose tiles they are may start stage 0;
+\item[B] ``my stage 2 is done'': the peer's stage-2 GEMM has read its work buffer (so this block's
+  next front may write into it) and the peer's stage-2 writes into this block's slot are complete
+  (so this block may store that slot).
+\end{description}
+All barriers are initialized before a \code{cluster\_barrier()}, so no remote arrival can reach an
+uninitialized barrier, and the kernel ends with another \code{cluster\_barrier()}, so no block exits
+while its peer may still write into it.
+
+\section{One signal}
+\begin{enumerate}
+\item \emph{Load.} The producer loads this block's half: the $n'$ with bit 7 equal to $d$, all eight
+  $n_3$, with a 5-dimensional box \code{\{32, 4, 1, 16, 8\}} (the third dimension, of size 2, is
+  bit 7 of $n'$; the block takes coordinate $d$).
+\item \emph{Front.} The radix-8 step for all 8 $r$ of its 2048 $n'$ (two 4-point DFTs and the
+  $W_8$ butterflies) and the twiddles $W_{32768}^{n'r}$. The own four $r$ go to the own work buffer at
+  once; the peer's four are kept in registers (\code{stash}, 32 per thread).
+\item \emph{Wait B} of the previous signal (the peer's work buffer is free and the peer's stage-2
+  data in our previous slot are complete); consumer 0 then issues the TMA store of the previous
+  signal.
+\item \emph{Remote front writes}: the stash to the peer's work buffer with
+  \code{st.shared::cluster.v2}; fence, consumer barrier.
+\item \emph{Send A, wait A.} In layout 0 bit 7 of $n'$ is tile bit $t_3$, so in block $d$ the tiles of
+  warpgroup $d$ come from its own front and those of warpgroup $1-d$ from the peer. Warpgroup $d$
+  starts stage 0 at once; warpgroup $1-d$ waits for the peer's A. The arrival on the peer's A is
+  issued by the first thread of warpgroup $1-d$ (the one that waits anyway): a release arrival
+  waits until all of this block's remote front writes (32\,KB) have landed, about 1700 cycles
+  at 19\Bpc, and
+  warpgroup $d$ must not wait for that.
+\item \emph{Stages 0--2} as in the 16384-point kernel; after the stage-0 GEMM consumer 0 releases
+  the other slot (the previous store has read it).
+\item \emph{Stage 2 exchange.} \code{stage2\_32()} writes output $X_k$, $k = r_{lo} + 4d + 8k'$, into
+  the slot of block $k \gg 14$: \code{st.shared.b32} if that is this block, \code{st.shared::cluster.b32}
+  otherwise. The owner is the column block \code{cb} of the store instruction, so a warp instruction
+  goes to one block only. Fence, barrier, consumer 0 arrives on the peer's B.
+\end{enumerate}
+After the last signal each block waits for the last B and stores. Each block's TMA store writes one
+contiguous half of the signal (a 4-dimensional box), so the output stores are full 128\,B lines.
+
+\section{Why the exchange and not something else}
+Two alternatives were measured and lost (also in the paper): overlapping the front exchange with
+stage 0 (remote stores interleaved with \wgmma slowed both blocks, 1570\,GB/s), and decimation in
+time with multicast input (1510\,GB/s). A design that avoids the output exchange by storing
+16\,B pieces from both blocks was ruled out by a probe: 16\,B writes into half of every 32\,B sector
+run at 1264\,GB/s (partial sectors cost a read-modify-write in DRAM), against 2700--2830\,GB/s
+for whole lines. The kernel sends and receives 64\,KB per signal and block; at 19\Bpc that is the
+cost Figure~\ref{fig:cluster32k}b shows in the wait for A and the stage-2 write.

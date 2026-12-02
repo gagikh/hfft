@@ -1,0 +1,71 @@
+\chapter{The 65536-point transform: \file{src/fft64k\_wgmma.cu}}
+\label{ch:k64}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{pass64k.pdf}
+\caption{The two passes.}
+\end{figure}
+
+\section{The object}
+\begin{lstlisting}
+class fft64k_t {
+public:
+    explicit fft64k_t(int group = 128);   // allocates group x 256 KB of scratch
+    void forward(const half2 *in, half2 *out, int batch, cudaStream_t stream) const;
+    static void pass1(const half2 *in, half2 *scratch, int batch, long long *timing, cudaStream_t);
+    static void pass2(const half2 *scratch, half2 *out, int batch, cudaStream_t);
+    static int grid(int batch);
+};
+\end{lstlisting}
+\code{forward()} runs pass 1 and pass 2 per group of \code{group} signals through the scratch
+buffer. Groups were meant to keep the scratch in L2 between the passes; they do not help (pass 1
+is not DRAM bound), so use one group as large as the batch: \code{fft64k\_t plan(batch)}.
+
+\section{Pass 1}
+The 16384-point kernel with another front. Item $w = 4s + r$ is $F_r$ of signal $s$; items are
+distributed like signals in the 16384-point kernel ($w = \text{blockIdx.x} + i\cdot\text{gridDim.x}$),
+so the four items of a signal run at the same time on neighbouring SMs and read the signal from L2
+after the first one has brought it from DRAM.
+
+The front of item $(s, r)$ needs $z_{n' + 4096n_3} = x_{16384n_3 + 4n' + r}$: word $r$ of every
+16\,B of the signal. The producer loads the signal's four quarters (64\,KB each, the 16384-point load
+box) through the two slots; for each quarter the consumers read their 16\,B chunks, keep word $r$
+(\code{word\_of(v, r)}), and accumulate the radix-4 outputs in registers:
+\begin{lstlisting}
+cf_t acc[4][4][4];                       // [j][e][r'] for the thread's 16 n': 128 floats
+for (auto n3 = 0; n3 < 4; ++n3, ++q) {   // the 4 quarters, through the 2 slots
+    mbar_wait(&full[s], (q >> 1) & 1);
+    for j, e:  z = word r of the 16 B at n' = 4 (ctid + 256 j) + e
+               for r': add_rotated(acc[j][e][r'], z, n3 * r');   // z (-i)^(n3 r'): swaps, signs
+    consumer_sync();
+    if (0 == ctid) mbar_arrive(&empty[s]);  // the producer may load the next quarter
+}
+\end{lstlisting}
+Then the twiddles $W_{16384}^{n'r'}$, layout 0 (after the previous item's TMA store has read the work
+buffer), and the three stages exactly as in the 16384-point kernel. Stage 2 writes $F_r$ into the
+\emph{work buffer} (the slots already hold the next item's quarters) and consumer 0 stores it to
+\code{scratch[w]} with the 16384-point store map.
+
+Each SM takes in 256\,KB per item to use 64\,KB; that intake, about 35\Bpc from L2, is what limits
+pass 1 (the front takes 7300 of 16\,000 cycles per item).
+
+\section{Pass 2}
+A plain grid-stride kernel, 256 threads per block. Thread $t$: signal $t \gg 12$, $k' = 4(t \bmod 4096)
+.. +3$:
+\begin{lstlisting}
+for r < 4:  f[r] = __ldcs(scratch + ((signal << 2 | r) << 12) + k4);   // 16 B: F_r[k'..k'+3]
+w1 = twiddle<16>(k4 << 2);                          // W^k', then W^(k'+1) = W^k' W^1 per e
+for e < 4:  a_r = F_r[k'] W^(r k')   (W^(2k') = W^k' W^k', W^(3k') = W^(2k') W^k')
+            X_b = sum_r (-i)^(b r) a_r              // 4-point DFT, additions only
+for b < 4:  out[(signal << 14) + (b << 12) + k4] = the 4 X_b   (16 B)
+\end{lstlisting}
+Every warp reads four contiguous 512\,B runs and writes four: fully coalesced. \code{\_\_ldcs} marks
+the scratch as read once (evict first). Pass 2 runs at 2.79\,TB/s, near the DRAM peak.
+
+\section{What we tried for pass 1 and did not keep}
+All are documented in \file{py/dataflow64k.py} with their measurements (also in the paper): TMA
+multicast of the quarters in a cluster of four (front 10\,130 cycles), multicast of 16\,KB pieces
+(18\,560), and an all-to-all exchange in a cluster of four (15\,180; the four blocks writing into
+each other reach about 4\Bpc each). Reading the signal four times from L2 (7343) is the fastest.
+The multicast load helper \code{tma\_load\_3d\_multicast()} stays in \file{fft\_common.cuh}.

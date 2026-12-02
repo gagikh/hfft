@@ -1,0 +1,112 @@
+\section{Radix-16 stages on the tensor cores}
+\label{sec:design}
+
+\paragraph{Radix.}
+A radix-$R$ step splits the signal into $R$ parts of $Q=N/R$ points and combines the points at the
+same offset $n'$ of the $R$ parts with an $R$-point DFT (a \emph{butterfly}), followed by twiddle
+factors; output $r$ of every butterfly goes to the $r$-th of $R$ independent FFTs of $Q$ points
+(Fig.~\ref{fig:radix}). For $R=4$ the DFT matrix has entries $\pm1, \pm i$, so a butterfly is a few
+additions; for $R=16$ it is a full $16\times16$ complex matrix, and all butterflies of a stage
+together are a matrix product.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/radix.pdf}
+\caption{What a radix step computes. (a) A radix-4 butterfly takes the points at the same offset $n'$
+of the four quarters of the signal. (b) It is a 4-point DFT, the product of the four inputs with the
+matrix $W_4^{n_3r}$, whose entries are $\pm1,\pm i$: additions only. (c) A radix-16 butterfly is the
+product of 16 inputs with the $16\times16$ DFT matrix; the 1024 butterflies of a stage are a GEMM,
+which runs on the tensor cores.}
+\label{fig:radix}
+\end{figure*}
+
+\paragraph{Stages.}
+Every size is a short chain of stages (Fig.~\ref{fig:stages}): $16384 = 4\cdot16^3$ is a radix-4
+stage and three radix-16 stages, $32768 = 8\cdot16^3$ a radix-8 stage and three radix-16 stages, and
+$65536 = 4\cdot16^3\cdot4$ the 16384-point chain followed by a radix-4 combine in a second pass. The
+radix-4 and radix-8 stages run on the CUDA cores in f32; the radix-16 stages, which do most of the
+arithmetic, run on the tensor cores. Each stage reads its input from shared memory and writes its
+output back, rounded to half, so a 16384-point signal is rounded four times.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/stages.pdf}
+\caption{The stages of each size. Green: radix-4 and radix-8 stages on the CUDA cores (f32); blue:
+radix-16 stages on the tensor cores.}
+\label{fig:stages}
+\end{figure*}
+
+\paragraph{A stage as a GEMM.}
+A 4096-point FFT is three radix-16 stages; after the radix-4 front of a 16384-point signal there are
+four of them, which we treat as one batch. In stage $s$ the data are 1024 rows of 16 complex points
+(stride $16^{2-s}$ between the points of a row); each row is multiplied by the DFT16 matrix $G$,
+$G_{ck} = W_{16}^{ck}$, and, except after the last stage, its outputs by twiddle factors. On the
+tensor cores the complex product becomes a real one: the row is the 32 real values
+$(\Re z_0,\dots,\Re z_{15},\Im z_0,\dots,\Im z_{15})$ and $G$ the $32\times32$ real matrix
+\begin{equation*}
+  \hat G = \begin{pmatrix} \Re G & \Im G \\ -\Im G & \Re G \end{pmatrix}.
+\end{equation*}
+The tensor-core operation is \texttt{wgmma.m64n32k16}, issued by a warpgroup (128 threads):
+$D \leftarrow D + A\,B$ with $A$ of $64\times16$ and $B$ of $16\times32$ in half and $D$ of
+$64\times32$ in f32, i.e.\ $M=64$, $N=32$, $K=16$ and 65\,536 floating-point operations. A tile of 64
+rows needs $K=32$, so it is two instructions (Fig.~\ref{fig:stage}): the real parts ($64\times16$)
+times the upper half of $\hat G$, then the imaginary parts times the lower half, accumulated into the
+same $D$, whose columns are then the real and imaginary parts of the 16 outputs. $A$ is read from the
+work buffer in shared memory, $\hat G$ (2\,KB in half, Appendix~\ref{app:ghat}) is a constant in shared memory, and $D$ lives in
+registers, 16 per thread. A stage is 16 tiles, 32 instructions; each of the two consumer warpgroups
+does 8 tiles and holds $8\times16=128$ accumulator registers per thread. The twiddles multiply the
+accumulators in f32 before they are rounded to half and written back.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/stage_gemm.pdf}
+\caption{A radix-16 stage on the tensor cores, matrices to scale. (a) The 1024 rows of a stage form
+16 tiles of 64 rows; each consumer warpgroup owns eight. (b) One tile is two
+\texttt{wgmma.m64n32k16} instructions ($M=64$, $N=32$, $K=16$): the real parts of the rows times
+$(\Re G\;\Im G)$, plus the imaginary parts times $(-\Im G\;\Re G)$, accumulated in f32. The result
+$D$ holds the real and imaginary parts of the 16 outputs of each of the 64 rows.}
+\label{fig:stage}
+\end{figure*}
+
+\paragraph{Layouts.}
+The rows a stage reads are scattered in the order the previous stage wrote. The work buffer is
+planar --- a 32\,KB plane of real parts and one of imaginary parts --- so that a tile's $A$
+operand is two $64\times16$ half blocks, which \wgmma reads in its MN-major form (rows contiguous,
+the 16 values of a column 128\,B apart, stride between 8-row groups 1024\,B, 128\,B swizzle). Each
+stage writes its output in the layout the next stage reads: stage 0 with
+\texttt{stmatrix.x4.trans} (an $8\times8$ half matrix per instruction, transposed so that one
+column of a tile becomes 16 contiguous bytes), stage 1 with 32-bit stores of two neighbouring
+outputs, and stage 2 with 32-bit stores of (real, imaginary) pairs straight into the order of a
+5-dimensional TMA store box, which writes the result to global memory in natural order. We chose the
+layouts with a shared-memory simulator that counts the wavefronts of every warp access; every load
+and store of the final plan, including the radix-4 front, is free of bank conflicts.
+% TODO(data): the layout table (the bit permutations PERM0..2 and the store order) as a figure.
+
+\paragraph{Addresses.}
+Every layout is a permutation of address bits, with the 128\,B swizzle an XOR of bit groups, so the
+byte offset of element $e$ handled by thread $t$ in loop iteration $\ell$ is GF(2)-linear:
+$\mathrm{off}(t,\ell) = \mathrm{off}(t,0) \oplus \mathrm{off}(0,\ell)$. A thread computes its base
+$\mathrm{off}(t,0)$ once per stage; $\mathrm{off}(0,\ell)$ of the unrolled loops are compile-time
+constants. This removed all address arithmetic from the stages and, with it, the register spills of
+the first version (Table~\ref{tab:steps16k}).
+
+\paragraph{Twiddles.}
+The twiddle of an output depends on the row and on the output index $c$. With the D-fragment
+layout of \texttt{m64n32k16}, a thread holds the outputs $c = 2q, 2q+1, 2q+8, 2q+9$ of its rows
+($q$ = lane mod 4). It computes one base $W^{\alpha}$ with \texttt{\_\_sincosf} of the angle reduced
+to $[-\pi,\pi]$ and the others by angle addition in f32, $W^{(n+1)\alpha} = W^{n\alpha}\,W^{\alpha}$,
+in chains of at most three products; the error of a chain stays near the f32 rounding of one
+product (the f16 rounding of a twiddle is $2.4\times10^{-4}$, the recurrence after three steps
+$2\times10^{-7}$). In stage 1 the bases themselves factor into products of a few per-thread values
+and compile-time constants, which saved 438 cycles per signal in that stage's write (2409 to 1971)
+and 2\,\% of the throughput.
+
+\paragraph{Models before code.}
+Each kernel was a Python model before it was CUDA: the index algebra (checked against
+\texttt{numpy.fft}), the shared-memory layouts with their wavefront counts, the TMA boxes, and the
+synchronization. The synchronization models simulate every mbarrier (pending arrivals, transaction
+bytes, phase parity) under random interleavings of producers, consumers, asynchronous copies and,
+for clusters, remote arrivals, assert that no buffer is overwritten before it is read, and are
+validated by mutation: each removed wait, wrong parity or misdirected arrival must make the check
+fail. Twice the model found a bug of its own (a wrong index into its event list, and a store that
+appeared to order the writes of all threads); both were found by the mutation tests.

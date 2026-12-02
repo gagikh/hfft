@@ -1,0 +1,4 @@
+# latexmk settings for the guide: "latexmk" alone builds build/guide.pdf
+$pdf_mode = 1;
+$out_dir = "build";
+@default_files = ("guide.tex");

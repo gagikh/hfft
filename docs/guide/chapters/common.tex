@@ -1,0 +1,201 @@
+\chapter{The shared device code: \file{src/fft\_common.cuh}}
+\label{ch:common}
+
+All three kernels include \file{src/fft\_common.cuh}. Everything in it is in an anonymous namespace
+(each kernel file is its own translation unit; there is no relocatable device code to share
+symbols). This chapter walks through it in file order.
+
+\section{Constants and the register budget}
+\begin{lstlisting}
+constexpr int SLOT_BYTES = 65536;   // a ring slot, a work buffer: 16384 complex halves
+constexpr int PLANE = 32768;        // one plane (re or im) of the work buffer
+constexpr int THREADS = 384;        // 3 warpgroups
+constexpr int CONSUMER_THREADS = 256;
+constexpr int PRODUCER_REGS = 40;
+constexpr int CONSUMER_REGS = 232;
+constexpr int HANDOVER_REGS = (128 * PRODUCER_REGS + CONSUMER_THREADS * CONSUMER_REGS) / THREADS; // 168
+\end{lstlisting}
+\code{HANDOVER\_REGS} is the register count the kernels must compile to; the host code checks it at
+the first launch (\code{prepare()}).
+
+\section{Layouts of the work buffer}
+\label{sec:layouts}
+A radix-16 stage works on 1024 rows of 16 complex values. Its input must be laid out so that
+\wgmma can read 64-row tiles as an MN-major operand: for each tile and each column $a$ (0--15),
+the 64 rows are 128 contiguous bytes, swizzled. The row index has 10 bits (digit 0 in bits 0--3,
+digit 1 in bits 4--7, $r$ in bits 8--9); a \emph{layout} says which bit of the row goes to which
+\emph{slot}: $m_0..m_5$ (the row inside the tile) or $t_0..t_3$ (the tile). The layout is a
+permutation of 10 numbers, packed into a \code{uint64\_t} template argument:
+\begin{lstlisting}
+constexpr uint64_t LAYOUT0 = pack(6, 7, 2, 3, 4, 5, 8, 9, 0, 1);  // row bit i -> slot
+constexpr uint64_t LAYOUT1 = pack(3, 4, 5, 6, 7, 8, 2, 9, 0, 1);
+constexpr uint64_t LAYOUT2 = pack(0, 3, 4, 5, 6, 7, 8, 9, 1, 2);
+\end{lstlisting}
+For example in layout 0, row bit 0 goes to slot 6 ($t_0$) and row bits 8, 9 (the $r$ of the radix-4
+front) to $m_0, m_1$. Given the slots, element $(\text{row}, a)$ of plane $u$ (0 = real, 1 = imaginary)
+is at byte
+\begin{equation*}
+  u\cdot32768 + t\cdot2048 + \lfloor a/8\rfloor\cdot1024 + (a \bmod 8)\cdot128
+  + \bigl(\lfloor m/8\rfloor \oplus (a \bmod 8)\bigr)\cdot16 + (m \bmod 8)\cdot2 ,
+\end{equation*}
+i.e.\ a tile is 2\,KB per plane, column $a$ is a 128\,B row of an MN-major atom, and the 16\,B chunk
+of 8 rows is XOR-swizzled with $a \bmod 8$. This is \code{work\_offset<L>(u, row, a)}; its inverse
+for the rows of a fragment is \code{unplace<L>(m, t)}. The three layouts were found by the search in
+\file{py/dataflow16k.py}: they are the ones for which every read and write of every stage is free of
+bank conflicts. The same formula exists on the host as \code{fft16k\_t::work\_offset()}, which the
+tests use to decode the debug dumps.
+
+The other address helpers:
+\begin{itemize}
+\item \code{load\_offset(i)}: where element $i$ (natural order) of a signal lands in a slot after
+  the TMA load (rows of 32 elements = 128\,B, swizzled);
+\item \code{store\_offset(i)}: where output $i$ must be put in a slot so that the 5-dimensional TMA
+  store writes it to position $i$ in global memory (Chapter~\ref{ch:k16});
+\item \code{k\_major\_offset(row, k)}: the K-major swizzled layout of the $B$ operand.
+\end{itemize}
+
+\section{The GF(2) trick: one XOR per address}
+All these maps are permutations of address bits followed by XORs of bit groups. So the offset of
+element $e$ of thread $t$ is \emph{linear over GF(2)} in the bits of $t$ and $e$, and
+\begin{equation*}
+  \mathrm{off}(t, e) = \mathrm{off}(t, 0) \oplus \mathrm{off}(0, e).
+\end{equation*}
+The kernels compute $\mathrm{off}(t,0)$ once per stage and thread; $\mathrm{off}(0,e)$ for the unrolled
+loop indices are compile-time constants that the compiler folds. Every access is then one XOR and
+one add:
+\begin{lstlisting}
+const auto at_base = stage0_offset(g, warp, lane, 0, 0);            // once per thread
+for (auto j = 0; j < 8; ++j)                                         // unrolled
+    for (auto h = 0; h < 2; ++h)
+        stmatrix_x4_trans(work_addr + (at_base ^ stage0_offset(0, 0, 0, j, h)), ...);
+\end{lstlisting}
+Before this change the bit shuffles were computed per access, the integer instructions dominated
+the layout writes and the stages spilled registers. The rule for new code: \emph{fields of distinct
+bits are OR-ed, never added} (an addition with a carry breaks the linearity).
+
+\section{Complex numbers and twiddles}
+\begin{lstlisting}
+struct cf_t { float re, im; };
+cf_t mul(cf_t a, cf_t b) { return {a.re * b.re - a.im * b.im, a.re * b.im + a.im * b.re}; }
+
+template <int LOG_N> cf_t twiddle(int e)   // exp(-2 pi i e / 2^LOG_N)
+{
+    constexpr auto n = 1 << LOG_N;
+    auto r = e & (n - 1);
+    r -= (r > (n >> 1)) ? n : 0;              // reduce to [-pi, pi]: __sincosf is accurate there
+    float s, c;
+    __sincosf(-6.283185307179586f / float(n) * float(r), &s, &c);
+    return {c, s};
+}
+\end{lstlisting}
+\code{mul()} is the complex product, and with two unit numbers it is the angle addition
+$\cos(x+y) = \cos x\cos y - \sin x \sin y$, $\sin(x+y) = \sin x\cos y + \cos x\sin y$. The kernels
+call \code{twiddle()} (a fast sine and cosine) for a few base values per thread and make the rest by
+\emph{recurrence}: $W^{(n+1)\alpha} = W^{n\alpha}\cdot W^{\alpha}$. Each step adds about one f32
+rounding ($10^{-7}$), far below the half-precision data error, as long as the chains stay short
+(at most 3--4 steps in our code). The reduction to $[-\pi,\pi]$ matters: \code{\_\_sincosf} is
+accurate to $2^{-21.4}$ there and degrades for large arguments.
+
+\section{TMA, mbarrier and wgmma wrappers}
+These are thin \code{asm volatile} wrappers around single PTX instructions (Chapter~\ref{ch:hopper}):
+\code{mbar\_*}, \code{tma\_load\_3d}, \code{tma\_load\_3d\_multicast}
+(used only in experiments), \code{tma\_store\_5d}, \code{bulk\_*}, \code{fence\_proxy\_async},
+\code{consumer\_sync}, \code{setmaxnreg\_*}. The \wgmma wrapper:
+\begin{lstlisting}
+// D = A . B (accumulate = 0) or D += A . B, m64n32k16, f32, A MN-major (tnspA 1), B K-major
+void wgmma_mn(float (&d)[16], uint64_t desc_a, uint64_t desc_b, int accumulate)
+{
+    asm volatile("{ .reg .pred p; setp.ne.b32 p, %18, 0;\n"
+                 "  wgmma.mma_async.sync.aligned.m64n32k16.f32.f16.f16\n"
+                 "  {%0, ..., %15}, %16, %17, p, 1, 1, 1, 0; }"
+                 : "+f"(d[0]), ..., "+f"(d[15]) : "l"(desc_a), "l"(desc_b), "r"(accumulate));
+}
+\end{lstlisting}
+The last four immediates are the scales of $A$ and $B$ (1: no negation) and the transpose flags:
+$A$ transposed (MN-major), $B$ not (K-major). \code{make\_desc(addr, lbo, sbo)} packs a descriptor:
+the start address $\gg4$ in bits 0--13, the leading and stride byte offsets $\gg4$ in bits 16--29 and
+32--45, and the swizzle mode 1 (128\,B) in bits 62--63.
+
+\section{The DFT matrix: \code{build\_b()}}
+\begin{lstlisting}
+void build_b(uint8_t *sb, int ctid)      // B[k][n], 32 x 32, by the 256 consumer threads
+{
+    for (auto i = ctid; i < 32 * 32; i += CONSUMER_THREADS) {
+        const auto k = i >> 5;           // rows: Re z (0-15), Im z (16-31)
+        const auto n = i & 31;           // columns: Re X_c (0-15), Im X_c (16-31)
+        const auto w = twiddle<4>((k & 15) * (n & 15));     // W16^(kc)
+        const auto v = 16 > k ? (16 > n ? w.re : w.im) : (16 > n ? -w.im : w.re);
+        *reinterpret_cast<half *>(sb + k_major_offset(n, k)) = __float2half_rn(v);
+    }
+}
+\end{lstlisting}
+This is $\hat G = \bigl(\begin{smallmatrix}\Re G & \Im G\\ -\Im G & \Re G\end{smallmatrix}\bigr)$ with
+$G_{kc} = W_{16}^{kc}$ : the upper half multiplies the real parts of the inputs,
+the lower half the imaginary parts. It is built once per block, followed by
+\code{fence\_proxy\_async()} (\wgmma reads it through the async proxy) and a consumer barrier.
+
+\section{A stage's GEMM: \code{stage\_mma()}}
+\begin{lstlisting}
+void stage_mma(float (&d)[8][16], uint32_t work_addr, uint32_t b_addr, int g)
+{
+    wgmma_fence();
+    for (auto j = 0; j < 8; ++j) {                 // this warpgroup's 8 tiles
+        const auto t = (g << 3) + j;               // tile 8 g + j
+        for (auto u = 0; u < 2; ++u)               // u = 0: real plane, u = 1: imaginary plane
+            wgmma_mn(d[j], make_desc(work_addr + u * PLANE + (t << 11), 16, SWIZZLE_ATOM_BYTES),
+                           make_desc(b_addr + (u << 5), 16, SWIZZLE_ATOM_BYTES), u);
+    }
+    wgmma_commit();
+    wgmma_wait0();
+    for (...) fence_operand(d[j][i]);   // keep the compiler from moving reads of d above the wait
+}
+\end{lstlisting}
+Warpgroup $g$ issues 16 instructions: for each of its tiles, $A$ = the tile's real plane times the
+upper half of $\hat G$ (accumulate off, which also clears $D$), then the imaginary plane times the
+lower half (accumulate on). The upper and lower halves of $\hat G$ are 32\,B apart in the K-major
+layout (16 half values of $K$), hence \code{b\_addr + (u << 5)}. Figure~\ref{fig:stagegemm} shows one
+tile.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{stage_gemm.pdf}
+\caption{A radix-16 stage on the tensor cores.}
+\label{fig:stagegemm}
+\end{figure}
+
+\section{After the GEMM: twiddles and the next layout}
+After \code{stage\_mma()} each consumer thread holds, for each of its 8 tiles $j$, the outputs
+$c \in \{2q, 2q{+}1, 2q{+}8, 2q{+}9\}$ of two rows ($h = 0,1$): \code{d[j][i]} with
+$i = 4\,cb + 2h + e$ is $\Re X_c$, \code{d[j][i+8]} is $\Im X_c$, $c = 8\,cb + 2q + e$.
+
+\paragraph{\code{twiddle\_columns()}} makes the four twiddles of a row from a base
+$W^{\alpha\cdot2q}$ and two steps ($c{+}1$ and $c{+}8$), with at most two products.
+
+\paragraph{\code{stage0()}} (layout 0 $\to$ layout 1, twiddle $W_{256}^{n_1 K_0}$): for each tile and
+half $h$, the thread multiplies its 4 outputs by their twiddles, packs them into 4 registers (real
+parts of columns 0--7 and 8--15, imaginary parts likewise) and writes them with one
+\code{stmatrix.x4.trans}, which stores four $8\times8$ half matrices, transposed, from the
+fragments of the whole warp: one column of 8 rows becomes 16 contiguous bytes, exactly a chunk of
+the MN-major layout 1.
+
+\paragraph{\code{stage1()}} (layout 1 $\to$ layout 2, twiddle $W_{4096}^{n_0(K_0 + 16K_1)}$): stores
+pairs of neighbouring outputs $(c, c{+}1)$ of one plane with \code{st.shared.b32}. Its twiddles are
+the most expensive; their exponents factor into a few per-thread values and compile-time constants
+(\code{stage1\_constants()}), so a thread needs only 6 fast sines and cosines per signal (the comment
+above the function derives it). The constants must stay compile-time: with a run-time index the
+table would go to local memory.
+
+\paragraph{\code{stage2()}} (no twiddle) writes each output $X$ as a (real, imaginary) half2 into the
+\emph{slot}, in the store order of the TMA box (\code{stage2\_offset()}, \code{store\_offset()}). Its
+first line is
+\begin{lstlisting}
+asm volatile("" : "+r"(g), "+r"(warp), "+r"(lane));
+\end{lstlisting}
+an empty assembly statement that the compiler must assume changes \code{g}, \code{warp},
+\code{lane}. Without it the compiler computes the store addresses, which do not depend on the
+accumulators, before the \wgmma wait, next to the 128 live accumulator registers, and spills.
+
+\section{Cluster helpers}
+\code{cluster\_rank()}, \code{mapa()}, \code{cluster\_barrier()}, \code{st\_cluster\_b32/v2/v4()},
+\code{mbar\_arrive\_remote()} and \code{mbar\_wait\_cluster()}, described in
+Chapter~\ref{ch:hopper}. Only the 32768-point kernel uses them in production.

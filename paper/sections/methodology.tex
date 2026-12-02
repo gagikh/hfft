@@ -1,0 +1,57 @@
+\section{Methodology}
+\label{sec:method}
+\paragraph{System.}
+All measurements ran on the YSU GPU cluster (Yerevan State University), on nodes with NVIDIA H100
+80\,GB HBM3 GPUs (SXM, 132 SMs, 50\,MiB L2, DRAM peak 3352\,GB/s), one GPU per job, submitted through
+Slurm; CUDA runtime 13.1, driver 13.0, \cufft from the same toolkit. The kernels are compiled for
+\texttt{sm\_90a} on a separate build machine and copied to the YSU cluster.
+% TODO(Gagik): node model, host CPUs, and whether all jobs ran on the same node (gpu01 in the logs).
+
+\paragraph{The clock is not locked.}
+As users of the shared YSU cluster we cannot fix the GPU clocks: the SM clock boosts up to 1980\,MHz on a
+cool GPU and the power and thermal limits pull it down under sustained load. A series timed on a
+GPU that the previous series has heated runs at a lower clock than one timed on a cool GPU, and the
+order of the series would decide the comparison. Every series is therefore measured from the same
+state:
+\begin{enumerate}
+\item \emph{cool down}: the GPU idles for 3\,s;
+\item the SM clock is measured: one thread spins for 2\,ms and divides the \texttt{clock64} cycles by
+  the \texttt{\%globaltimer} nanoseconds;
+\item \emph{warm up}: three untimed calls, then untimed back-to-back calls for 300\,ms;
+\item \emph{time}: 20 calls, each between two CUDA events; we report the median;
+\item the SM clock is measured again.
+\end{enumerate}
+\cufft and our kernel alternate (\cufft, ours, \cufft, ours, \dots) for five rounds per size, so both
+see the same sequence of cool-downs and loads, and we report the median over the rounds together with
+the clocks before and after the timed calls. Our kernels and \cufft are memory bound, so their
+time depends on the SM clock less than a GEMM's does; the clock readings show how far it moved.
+% TODO(data): fill in from the fftCompare run (mhz_cool / mhz_hot, spread over the rounds).
+
+\paragraph{Interface and batch.}
+Our kernels are batched FFTs, as \cufft's batched mode: one call transforms a batch of independent
+signals of the same length $N$, which lie one after another in memory (signal $b$ at offset $bN$;
+in \cufft's terms stride 1 and distance $N$), interleaved complex half, out of place, 16-byte aligned.
+The batch is one dimension of the TMA tensor maps, which is why the distance between signals is
+fixed. Any batch $\ge1$ is accepted, up to the GPU memory (about 600\,000 signals of 16384 points);
+the speed depends on how the batch fills the GPU, since a persistent grid of $P$ blocks or clusters
+($P=132$ at 16384 points, 66 clusters at 32768) needs $\lceil\text{batch}/P\rceil$ signal times. The
+measured batches are 4096, 2048 and 1024 signals at $N = 16384$, 32768 and 65536.
+
+\paragraph{Throughput.}
+Throughput is the bytes read plus the bytes written, $8N$ per signal, per second. \cufft is called
+through \texttt{cufftXtMakePlanMany} and \texttt{cufftXtExec} with \cfhalf input and output,
+forward, out of place, with the same batch as ours (4096, 2048 and 1024 signals at $N = 16384$, 32768
+and 65536: $2^{26}$ points, 512\,MB moved per call). The plan is made before the timing.
+
+\paragraph{Accuracy.}
+Inputs are complex numbers with real and imaginary parts uniform in $[-1,1)$, rounded to half; the
+reference is \cufft's double-precision transform (Z2Z) of the same inputs, and the error is the
+relative $L_2$ norm $\lVert X - X_{\text{ref}}\rVert_2 / \lVert X_{\text{ref}}\rVert_2$ per signal,
+of which we report the largest. For reference, rounding the exact result to half gives
+$2.1\times10^{-4}$.
+
+\paragraph{Clock stamps.}
+For the phase tables and timelines one consumer thread writes \texttt{clock64()} at every phase
+boundary of every signal; we report the median over all signals of each phase's cycles. The stamps
+change the schedule slightly (they are ordered with the code around them), so the phase tables
+explain the time, while the throughput is always measured without them.

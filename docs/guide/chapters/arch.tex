@@ -1,0 +1,203 @@
+\chapter{The H100 underneath}
+\label{ch:arch}
+
+This chapter describes the hardware our code runs on, from the whole GPU down to one SM, and which
+part of it each piece of our code uses. The next chapter shows how the code programs these parts.
+Numbers are for the H100 SXM, from NVIDIA's H100 white paper and Hopper tuning guide, and from our
+own measurements where stated.
+
+\section{GPU, GPC, SM}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{arch_gpu.pdf}
+\caption{The H100 from the top: 8 GPCs of SMs (132 SMs enabled), the SM-to-SM network inside each
+GPC, the L2 cache shared by all SMs, and the HBM3 memory.}
+\label{fig:archgpu}
+\end{figure}
+\begin{description}
+\item[SM (streaming multiprocessor)] the processor. Everything that computes is inside an SM: the
+  CUDA cores, the tensor cores, the registers, the shared memory, the TMA unit. The H100 SXM has 132
+  enabled SMs. An SM runs up to 2048 threads (64 warps) of one or more blocks at the same time.
+\item[GPC (graphics processing cluster)] a group of SMs (16--18 enabled on the H100) with an
+  \emph{SM-to-SM network} between them. Through this network an SM can reach the shared memory of the
+  other SMs of its GPC; this is what thread block clusters use (Section~\ref{sec:dsmem}).
+\item[L2 cache] 50\,MiB, shared by all SMs; every access to global memory goes through it.
+\item[HBM3] the GPU's DRAM: 80\,GB, 3352\,GB/s peak. Our input and output signals live here.
+\end{description}
+
+\section{Inside one SM}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{arch_sm.pdf}
+\caption{One SM: four sub-partitions, each with its warp scheduler, its part of the register file,
+CUDA cores and a tensor core; the shared memory and the TMA unit are common to the SM.}
+\label{fig:archsm}
+\end{figure}
+An SM is split into four \emph{sub-partitions}. A warp lives in one sub-partition: its registers are
+in that sub-partition's register file, and its instructions are issued by that sub-partition's
+scheduler (one instruction per clock). A \emph{warpgroup} is four warps, one per sub-partition, which
+is why the tensor-core instruction \wgmma is issued by a warpgroup: the four tensor cores of the SM
+work on it together, each on the 16 rows of its warp (Section~\ref{sec:wgmma}).
+
+\paragraph{Registers.} 65\,536 32-bit registers per SM (16\,384 per sub-partition), at most 255 per
+thread. They are the fastest storage, private to a thread. In our kernels a consumer thread keeps the
+tensor-core results of its 8 tiles there: $8\times16 = 128$ floats, plus addresses, twiddles and
+loop state. That is why the producer gives most of its registers to the consumers
+(\code{setmaxnreg}: 40 for the producer threads, 232 for the consumer threads).
+
+\paragraph{CUDA cores and tensor cores.} The CUDA cores execute ordinary instructions (f32
+multiply-add, integer, loads and stores); our radix-4/8 fronts, twiddles and pass 2 run there. The
+tensor cores multiply small matrices; our radix-16 stages run there.
+
+\section{Shared memory, and the three ways we access it}
+\label{sec:smemaccess}
+Each SM has 256\,KB of on-chip memory, split between L1 cache and \emph{shared memory}: up to 228\,KB
+of shared memory per SM, at most 227\,KB for one block. It is organized in 32 banks of 4 bytes and
+serves about 128 bytes per clock (Section~\ref{sec:banks}). Our block uses 197\,KB: two 64\,KB slots,
+the 64\,KB work buffer, the 2\,KB DFT matrix and the mbarriers. Our kernels access it in three
+ways.
+
+\paragraph{(1) Ordinary loads and stores by the threads of the block.} \code{ld.shared},
+\code{st.shared}, \code{stmatrix}: the radix-4 front reads the slot and writes layout 0, every stage
+writes the next layout. These go through the \emph{generic proxy}.
+
+\paragraph{(2) The TMA unit and the tensor cores.} TMA writes the loaded signal into a slot and reads
+the result out of it; \wgmma reads its $A$ and $B$ operands directly from shared memory. These go
+through the \emph{async proxy}; ordinary writes that they read next must be followed by
+\code{fence.proxy.async} (Section~\ref{sec:proxy}).
+
+\paragraph{(3) From another block of the same thread block cluster: distributed shared memory.}
+\label{sec:dsmem}
+Normally a block's shared memory is private: block 0 cannot touch block 1's shared memory, and the
+only way to pass data between blocks is global memory. On Hopper, the blocks of a thread block
+cluster run at the same time on SMs of one GPC, and the hardware maps their shared memories into one
+\emph{distributed shared memory} address space: a thread of block 0, on one SM, can store directly
+into block 1's shared memory, on another SM. The store travels over the GPC's SM-to-SM network. The
+32768-point kernel does exactly this, step by step:
+\begin{enumerate}
+\item \emph{Launch as a cluster.} The kernel is declared \code{\_\_cluster\_dims\_\_(2, 1, 1)}: blocks
+  0 and 1, 2 and 3, \dots\ form clusters. Both blocks run the same code with the same shared-memory
+  layout, so ``the work buffer at offset 128\,KB'' is the same offset in both.
+\item \emph{Who am I, who is the peer.}
+\begin{lstlisting}
+const auto d    = int(cluster_rank());   // PTX: mov.u32 %r, %cluster_ctarank  -> 0 or 1
+const auto peer = uint32_t(d ^ 1);
+\end{lstlisting}
+\item \emph{The peer must exist and be ready.} Each block initializes its own mbarriers, then all
+  threads of both blocks meet: \code{cluster\_barrier()} (\code{barrier.cluster.arrive.release} +
+  \code{barrier.cluster.wait.acquire}).
+\item \emph{Translate a local address into the peer's.}
+\begin{lstlisting}
+const auto work_addr = smem_u32(work);          // my shared-memory address (32 bit)
+const auto peer_work = mapa(work_addr, peer);   // PTX: mapa.shared::cluster.u32
+\end{lstlisting}
+  \code{mapa} returns an address in the cluster's distributed shared memory: ``this offset, in block
+  \code{peer}''.
+\item \emph{Store through it.} In the front (\code{front\_remote()}) each thread writes the peer's
+  outputs, which it kept in registers:
+\begin{lstlisting}
+const auto at = peer_work + (store_base ^ front_store(0, 0, jj, e));
+st_cluster_v2(at,         v[0], v[1]);   // PTX: st.shared::cluster.v2.b32  real parts
+st_cluster_v2(at + PLANE, v[2], v[3]);   //                                  imaginary parts
+\end{lstlisting}
+  The hardware sees that the address belongs to the other SM and sends the store over the SM-to-SM
+  network. Stage 2 does the same with \code{st\_cluster\_b32} into the peer's slot.
+\item \emph{Tell the peer the data are complete.}
+\begin{lstlisting}
+fence_proxy_async();   // the peer's wgmma will read them (async proxy)
+consumer_sync();       // all 256 writer threads of this block are done
+if (((1 - d) << 7) == ctid)                        // one thread
+    mbar_arrive_remote(mapa(smem_u32(bar_a), peer));
+    // PTX: mbarrier.arrive.release.cluster.shared::cluster  (an arrival on the PEER's barrier A)
+\end{lstlisting}
+  ``Release'' orders the arrival after this block's earlier stores, the remote ones included.
+\item \emph{The peer waits on its own barrier, then uses the data like local data.}
+\begin{lstlisting}
+mbar_wait_cluster(bar_a, i & 1);   // PTX: mbarrier.try_wait.parity.acquire.cluster
+fence_proxy_async();
+stage_mma(...);                    // ordinary wgmma reads of the received tiles
+\end{lstlisting}
+\item \emph{Do not leave early.} Both blocks end with \code{cluster\_barrier()}, so that no block exits
+  while the other may still write into it or arrive on its barriers.
+\end{enumerate}
+We only \emph{write} remotely (push), never read: a remote store is fire-and-forget, the thread goes
+on at once; a remote load would stall the thread for the whole round trip (about 180 cycles of
+latency in published measurements). The same instructions exist in CUDA C++ through cooperative
+groups (\code{cluster.map\_shared\_rank(ptr, rank)} returns a pointer into the peer's shared memory,
+\code{cluster.sync()} is the cluster barrier); we use the PTX forms because we also need the remote
+mbarrier arrival with release/acquire.
+
+\paragraph{How fast each path is} (our measurements on the H100, one SM): ordinary local stores
+58--80\Bpc; stores into a peer's shared memory about 19\Bpc per SM, whether as
+\code{st.shared::cluster} or as bulk copies; about 4\Bpc each when four blocks write into each other
+at once. A cluster barrier costs a round trip of 852 cycles.
+
+\paragraph{When we use thread block clusters, and why.} Only in the 32768-point kernel:
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+size & thread block cluster? & why \\
+\midrule
+16384 & no & signal (64\,KB) + second slot + work buffer fit one SM (227\,KB); \\
+ & & one block does a whole FFT, a cluster would only add SM-to-SM traffic \\
+32768 & yes, 2 blocks & signal is 128\,KB: with a work buffer and a second slot it does not \\
+ & & fit one SM; two SMs hold half each and exchange 64\,KB per signal \\
+65536 & no & pass 1: 4 separate blocks; pass 2: a separate streaming kernel. \\
+ & & Clusters of 4 (multicast of quarters, of 16\,KB pieces, all-to-all \\
+ & & exchange) were all slower than reading the signal 4 times from L2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The rule that came out of it: use a cluster when one signal does not fit one SM \emph{and} the data that must move between the SMs is small compared with the signal. The SM-to-SM network carries about 19\,B/clock per SM, about four times less than an SM's own shared memory; at 32768 points the exchange limits the speed ($1.4\times$ \cufft against $1.9\times$ at 16384), and at 65536 points, with four SMs exchanging, it lost to the plain design. A two-pass 32768-point kernel without a cluster was not built, so there is no direct comparison; the two-pass 65536-point transform reaches 1150\,GB/s against 1660\,GB/s for the 32768-point cluster kernel.
+
+\section{The SM-to-SM network}
+The network that carries distributed-shared-memory traffic connects the SMs of one GPC. NVIDIA does
+not publish its structure; measurements (ours and published ones) show that it is slower than an SM's
+own shared memory and that the connections compete for bandwidth. Its cost decided two designs: the
+32768-point kernel sends exactly the data that must move, in bursts; for the 65536-point front every
+design that moved data between four SMs over it lost against reading the data four times from L2.
+
+\section{L2, HBM3, sectors and ECC}
+\label{sec:ecc}
+Global memory is read and written through the L2 cache in units of 32-byte \emph{sectors} (four per
+128-byte cache line). HBM3 on the H100 is protected by ECC (error-correcting codes), computed over
+the stored data. When a kernel writes only part of a sector, the memory system must read the sector,
+merge the new bytes and write it back (a read-modify-write) to keep the ECC correct. We measured the
+cost on the whole GPU:
+\begin{center}
+\begin{tabular}{@{}lr@{}}
+contiguous stores (whole lines) & 2700--2830\,GB/s \\
+16\,B stores into half of every 32\,B sector (\code{st.global.v4}) & 1264\,GB/s \\
+TMA store of 16\,B rows & 674\,GB/s \\
+\end{tabular}
+\end{center}
+This fixed the output of every kernel: the last stage writes the result into shared memory in the
+order that makes the TMA store write whole 128\,B lines (the \emph{store order},
+Chapter~\ref{ch:k16}), and in the 32768-point kernel each block stores a contiguous half of the
+signal, which is why half of the results travel to the peer first.
+
+\section{The TMA unit}
+Each SM has a tensor memory accelerator: a copy engine that moves a multi-dimensional box (up to five
+dimensions) between global and shared memory, issued by one thread with one instruction, while the
+threads go on with other work. A load reports completion on an mbarrier by counting bytes; a store
+belongs to a bulk group the issuing thread can wait for. It also applies the 128\,B swizzle on the
+way. Our producer thread issues one 64\,KB load per signal; consumer thread 0 issues one store per
+signal (Section~\ref{sec:tma}).
+
+\section{The tensor cores}
+Each sub-partition has a tensor core; \wgmma, issued by a warpgroup, uses all four. Our instruction,
+\code{wgmma.m64n32k16.f32.f16.f16}, multiplies a $64\times16$ half matrix by a $16\times32$ half
+matrix and adds to a $64\times32$ f32 matrix held in registers, 16 values per thread; the rows of
+warp $w$ are $16w..16w+15$. The operands are read straight from shared memory through descriptors
+(Section~\ref{sec:wgmma}).
+
+\section{Software on hardware}
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.92\textwidth]{arch_mapping.pdf}
+\caption{Where each level of the CUDA thread hierarchy runs, and what it is in hfft.}
+\label{fig:archmap}
+\end{figure}
+Figure~\ref{fig:archmap} summarizes: a kernel launch (grid) covers the GPU; a thread block cluster is
+placed on SMs of one GPC; a block runs on one SM and owns part of its shared memory; a warpgroup spans
+the SM's four sub-partitions (one warp each); a thread's registers are in its warp's sub-partition.

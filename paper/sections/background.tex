@@ -1,0 +1,75 @@
+\section{Background}
+\label{sec:background}
+
+\paragraph{Terms.}
+Some words are used in more than one sense; we use them as follows.
+\begin{itemize}
+\item \emph{Batch, signal.} One call transforms a \emph{batch}: many independent vectors of the same
+  length $N$, stored one after another, each transformed separately (\cufft's batched mode). Each
+  vector is a \emph{signal}; signals never mix. E.g.\ a batch of 4096 signals of $N=16384$ points
+  is 4096 separate 16384-point FFTs, $2^{26}$ points, 256\,MB of input.
+\item \emph{SM, thread block, warpgroup.} The H100 has 132 streaming multiprocessors (SMs), each
+  with its own registers, 228\,KB of shared memory and tensor cores. A thread block (CTA) runs on
+  one SM; a warpgroup is 4 warps (128 threads), the unit that issues a \wgmma.
+\item \emph{Thread block cluster} (a CUDA feature) versus \emph{GPU cluster}. A thread block
+  cluster is a group of thread blocks of one kernel that the hardware runs at the same time on SMs
+  of the same GPC (a group of 16--18 SMs), and that can read and write each other's shared memory
+  (\emph{distributed shared memory}) and synchronize with each other. Its blocks run on
+  \emph{different} SMs; it is the way to make several SMs work on a problem that does not fit one
+  SM, without a pass through global memory. We call the SM-to-SM path these accesses take the
+  \emph{cluster network}. The \emph{YSU GPU cluster}, on the other hand, is the set of machines our
+  measurements ran on (Section~\ref{sec:method}).
+\item \emph{Persistent kernel.} Instead of one thread block per signal, the grid has only as many
+  blocks (or clusters) as fit on the GPU at once --- one block per SM here --- and each block loops
+  over signals $b, b+\text{grid}, b+2\,\text{grid}, \ldots$ Set-up happens once per block, and a
+  block can load its next signal while it computes the current one.
+\item \emph{Warp specialization; producer, consumers.} Within a block, warpgroup 0 (the
+  \emph{producer}) only issues the TMA loads and warpgroups 1 and 2 (the \emph{consumers}) only
+  compute.
+\item \emph{B/clock.} On-chip bandwidths are given per SM in bytes per cycle of the SM clock
+  (1\,B/clock $=1.98$\,GB/s per SM at 1980\,MHz), because the clock is not locked and our clock
+  stamps count cycles. For scale: each SM's share of the DRAM bandwidth is about 12.8\,B/clock.
+\item \emph{Stage, front, item.} A stage is one pass of radix-$R$ butterflies over a signal; the
+  \emph{front} is the radix-4 or radix-8 stage at the start; in the 65536-point transform an
+  \emph{item} is one of the four 16384-point sub-transforms of a signal.
+\end{itemize}
+
+
+\paragraph{FFTs as matrix products.}
+With $N = N_1 N_2$ and $n = n_1 + N_1 n_2$, $k = N_2 k_1 + k_2$, the DFT
+$X_k = \sum_n x_n W_N^{nk}$, $W_N = e^{-2\pi i/N}$, factors into $N_1$ DFTs of length $N_2$, a
+pointwise multiplication by twiddle factors $W_N^{n_1 k_2}$, and $N_2$ DFTs of length
+$N_1$~\cite{cooley1965,vanloan1992}; the four-step form of Bailey~\cite{bailey1990} applies it once
+with two large factors. Applied repeatedly with a fixed radix $R$, every stage is a batch of
+$R$-point DFTs, i.e.\ the product of an $(N/R)\times R$ matrix of rows with the $R\times R$ DFT
+matrix. Tensor cores multiply such matrices: for $R=16$ a stage does $8R=128$ real multiply-adds per
+point, about six times the operations of a radix-16 butterfly network, but on hardware whose tensor
+rate exceeds its memory bandwidth by two orders of magnitude the extra operations are free as long as
+the data stay on chip. Earlier tensor-core FFTs used this on Volta and Ampere with \texttt{wmma} or
+\texttt{mma} fragments in registers (Section~\ref{sec:related}).
+
+\paragraph{Hopper.}
+The H100 adds the operations our kernels are built from~\cite{hopperguide,ptx}: \wgmma, an
+asynchronous matrix multiply issued by a warpgroup (128 threads) that reads one or both operands
+directly from shared memory through descriptors; the tensor memory accelerator (TMA), which copies
+multi-dimensional boxes between global and shared memory and completes on an mbarrier; mbarriers
+with transaction counts; \texttt{setmaxnreg}, which moves registers between warpgroups; and thread
+block clusters, whose thread blocks can read and write each other's shared memory (distributed
+shared memory) and arrive on each other's mbarriers. A thread block can use up to 227\,KB of shared
+memory, enough for a 16384-point half-precision signal (64\,KB) twice over plus a work buffer.
+
+\paragraph{The baseline.}
+\cufft~\cite{cufft} computes half-precision transforms through its \texttt{cufftXt} interface with
+\cfhalf data. Table~\ref{tab:cufft} gives its throughput on our H100 (bytes read plus written per
+second): from 256 to 8192 points it reaches 81--90\,\% of the DRAM peak with one kernel; from 16384
+points on it uses two or three kernels and a 512\,MB work buffer and reaches 22--42\,\%. Its relative
+error is $0.85$--$1.9\times10^{-3}$, four to nine times the $2.1\times10^{-4}$ of the exact result
+rounded to half.
+
+\begin{table}[t]
+\centering\small
+\caption{\cufft, \cfhalf, forward, batched, on the H100: throughput in GB/s (input plus output bytes
+per second). DRAM peak: 3352\,GB/s.}
+\label{tab:cufft}
+\input{generated/cufft.tex}
+\end{table}

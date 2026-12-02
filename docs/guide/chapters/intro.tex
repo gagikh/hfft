@@ -1,0 +1,35 @@
+\chapter{About this guide}
+
+hfft computes batched, forward, half-precision complex FFTs of 16384, 32768 and 65536 points on
+the NVIDIA H100, with the butterflies of the large radix-16 stages running on the tensor cores. It
+is $1.9\times$, $1.4\times$ and $1.16\times$ as fast as \cufft in half precision and about $3.6\times$
+as accurate. The paper (\file{paper/}) explains the algorithm and the measurements. This guide
+explains the \emph{code}: what every file does, how the kernels are put together, why each
+synchronization is where it is, how the Python models check the design before any CUDA is written,
+and how the code is built, tested and measured.
+
+\section*{Who should read what}
+\begin{description}
+\item[Students] who know CUDA but not Hopper: start with Chapter~\ref{ch:words} (the words we use),
+  Chapter~\ref{ch:arch} (the H100 hardware: SMs, registers, shared memory, TMA, ECC),
+  Chapter~\ref{ch:hopper} (how the code programs it: warpgroups, \wgmma, TMA, mbarriers, clusters) and
+  Chapter~\ref{ch:fft} (the FFT decomposition), then follow the 16384-point kernel in
+  Chapter~\ref{ch:k16} with the source open next to it.
+\item[Developers] who will change or extend the code: Chapter~\ref{ch:repo} (repository, build),
+  Chapter~\ref{ch:common} (the shared device code), the kernel chapters
+  \ref{ch:k16}--\ref{ch:k64}, Chapter~\ref{ch:models} (the models you should update first), and
+  Chapter~\ref{ch:lessons} (what went wrong before, so that it does not again).
+\item[Reviewers] of the paper: Chapter~\ref{ch:fft} for the exact index maps, the kernel chapters for
+  the details the paper leaves out, Chapter~\ref{ch:testing} for how every number was measured.
+\end{description}
+
+\section*{Conventions}
+\begin{itemize}
+\item The DFT is forward and unnormalized, $X_k = \sum_n x_n W_N^{nk}$ with $W_N = e^{-2\pi i/N}$,
+  as in \cufft. Signals are contiguous; a complex number is a \code{half2} (real part first), which
+  is \cufft's \code{CUDA\_C\_16F}.
+\item ``$a \gg b$'', ``$a \,\&\, b$'', ``$\oplus$'' are shift, bitwise and, exclusive or; sizes are in
+  bytes, 1\,KB $=1024$\,B.
+\item File names are relative to the repository root. Code excerpts are shortened where marked
+  with \code{...}; the sources have more comments than the excerpts.
+\end{itemize}

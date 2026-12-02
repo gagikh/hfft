@@ -1,0 +1,56 @@
+\section{Related work}
+\label{sec:related}
+
+\paragraph{FFTs on tensor cores.}
+Writing DFT stages as matrix products for tensor cores goes back to Volta. Sorna et
+al.~\cite{sorna2018} ran a radix-4 FFT on V100 tensor cores and split single-precision input into
+two half-precision parts to keep single-precision accuracy; they did not outperform \cufft. The
+closest work to ours is tcFFT~\cite{li2021tcfft}, a batched one- and two-dimensional half-precision
+FFT library for V100 and A100 that also runs radix-16 stages as $16\times16$ matrix products, with
+radix 2 and 4 on the CUDA cores. It works on \texttt{wmma} fragments in registers, applies the
+twiddles through a reverse-engineered map of fragment elements, and exchanges data between thread
+blocks through global memory. Its one-dimensional speedup over \cufft half is 1.90 on average on
+V100 but 1.24 on A100, where its bandwidth-bound cases reach 96--99.7\,\% of \cufft; its accuracy is
+that of \cufft half, with intermediate half-precision storage as the main source of error. Durrani et
+al.~\cite{durrani2021} map a 16-point base DFT to \texttt{wmma} tiles on A100, use warp shuffles
+for the small sub-transforms, and report up to $1.5\times$ over \cufft, approaching parity at large
+batches. Pisha and Ligowski~\cite{pisha2021} use tensor cores for the hard case of sizes that are
+not powers of two, in double and emulated single precision, at least 10\,\% faster than \cufft for
+about half of the supported sizes. ThunderFFT~\cite{thunderfft2026}, released while this paper was
+written, is a header-only library of fusable FFT routines on FP16 and TF32 tensor cores for lengths
+64 to 4096, evaluated on A100.
+
+None of these uses Hopper's asynchronous machinery, and none reaches the range from 16384 points
+on, where a signal no longer fits one SM. We differ in four ways: \wgmma reads the signal's rows
+directly from shared memory in an MN-major layout, so no fragment element map is needed and the
+twiddles go to the f32 accumulators; TMA and mbarriers feed persistent, warp-specialized thread
+blocks; a thread block cluster holds a 32768-point signal on two SMs; and the f32 accumulation with
+f32 twiddles makes our results about 3.6 times more accurate than \cufft half, where tcFFT matched
+it.
+
+\paragraph{FFTs inside larger kernels.}
+FlashFFTConv~\cite{fu2024flashfftconv} computes long convolutions for sequence models with a
+Monarch decomposition of the FFT into tensor-core matrix products, fused with the pointwise product
+and the inverse transform; FlashFFTStencil~\cite{han2025flashfftstencil} computes stencils the same
+way. They show the matrix form of the FFT spreading to other operators, but they are not standalone
+transforms and do not compete with a batched FFT library.
+
+\paragraph{Thread block clusters.}
+Clusters were introduced with an FFT as one of their showcases: NVIDIA's Hopper presentation shows
+a 65536-point FFT kept in shared and distributed shared memory instead of three dependent
+kernels, about twice as fast as without clusters~\cite{choquette2022hotchips,choquette2023}, without
+the precision or a comparison with \cufft. Lühnen et al.~\cite{luhnen2024} benchmark clusters on an
+H100 PCIe with a batched FFT case study, 2.1 times faster at 32768 points than a version that
+exchanges through global memory and slower at small sizes. Their microbenchmarks agree with ours
+(Section~\ref{sec:negative}): pushing data into the consumer's shared memory is the fast pattern,
+and a cluster barrier costs about a thousand cycles. Luo et al.~\cite{luo2024} measure distributed
+shared memory among other Hopper features. Neither cluster FFT uses tensor cores.
+
+\paragraph{Memory-bound kernels and other FFTs.}
+Zhang et al.~\cite{zhang2025tc} bound the gain of tensor cores over CUDA cores in memory-bound
+double-precision kernels at $1.33\times$. Our gain over \cufft half does not contradict this: it comes
+from transforming 16384 and 32768 points in one pass over global memory where \cufft half needs two
+or three kernels, and the tensor cores make the on-chip arithmetic cheap enough not to limit that
+pass. TurboFFT~\cite{wu2025turbofft} beats \cufft by 40--200\,\% at $2^{14}$ points in single and
+double precision on A100 CUDA cores, which also suggests that \cufft leaves room in this range
+whatever the arithmetic unit.

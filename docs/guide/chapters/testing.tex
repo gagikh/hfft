@@ -1,0 +1,88 @@
+\chapter{Testing and measuring}
+\label{ch:testing}
+
+\section{The tests}
+All GPU tests are Qt Test slots in \file{tst/unit\_tests.cpp}; run one with
+\code{./bin/test\_unit\_tests <name>} (several names may follow; \code{-v1} prints the test names).
+They skip themselves when the GPU cannot run the kernels.
+
+\begin{longtable}{@{}p{3.4cm}p{11.6cm}@{}}
+\toprule
+test & what it checks \\
+\midrule
+\endhead
+\code{wgmmaTileKMajor}, \code{wgmmaTileMnMajor} & the \wgmma probe: a $64\times32$ tile with
+  K-major and MN-major $A$; the MN-major test sweeps the two descriptor offsets and checks that only
+  SBO $=1024$ works (the leading offset is ignored). \\
+\code{tmaLoadNatural}, \code{tmaStoreFiveDim}, \code{tmaStoreStrided} & the TMA boxes of the kernels
+  on known data. \\
+\code{clusterWrites}, \code{clusterSync}, \code{clusterTile} & the cluster probes: bandwidth of
+  local and remote writes, the cost of a cluster barrier, a \wgmma operand in the peer's memory. \\
+\code{fft16kSteps} & the 16384-point kernel step by step: the debug dumps after the front and after
+  stages 0 and 1, decoded with the layouts, against a host model. \\
+\code{fft16kForward}, \code{fft32kForward}, \code{fft64kForward} & the transform against \cufft
+  in double precision (Z2Z) of the same input (relative $L_2$ error below $10^{-3}$), then the timing
+  against \cufft in half precision. \\
+\code{fft32kFront}, \code{fft64kPass1} & the 32768-point front (both blocks' work buffers) and the
+  four $F_r$ of 65536-point pass 1 against \cufft. \\
+\code{fft16kPhases}, \code{fft32kPhases}, \code{fft64kPhases} & the clock-stamp tables. \\
+\code{fftCompare} & the paper's measurement (below). \\
+\bottomrule
+\end{longtable}
+
+\section{Accuracy}
+The inputs are random complex numbers with parts uniform in $[-1,1)$ (\code{fill\_random()}), rounded to
+half. The reference is \cufft's double-precision transform of the same, exactly converted inputs;
+the error of a signal is $\lVert X - X_{\text{ref}}\rVert_2/\lVert X_{\text{ref}}\rVert_2$, and the tests
+require the largest to be below $10^{-3}$ (\code{FFT\_TOL}). Rounding the exact result to half gives
+$2.1\times10^{-4}$; our kernels reach $4.5$--$5.0\times10^{-4}$, \cufft in half 1.6--1.8$\times10^{-3}$.
+
+\section{Timing on a GPU whose clock is not locked}
+\label{sec:cool}
+On the YSU cluster we cannot fix the GPU clocks: the SM clock boosts up to 1980\,MHz on a cool GPU and
+the power and thermal limits lower it under load. A series timed right after another one runs on a
+warmer GPU than the first, and the order would decide the comparison. \code{time\_calls()}
+(\file{tst/test\_utils.cpp}) therefore measures every series from the same state:
+\begin{enumerate}
+\item \emph{cool down}: with \code{cool\_down\_ms} $>0$ the host sleeps (3\,s in \code{fftCompare});
+\item the SM clock is measured with \code{sm\_clock\_mhz()}: one GPU thread spins for 2\,ms and divides
+  the \code{clock64} cycles by the \code{\%globaltimer} nanoseconds;
+\item \emph{warm up}: 3 untimed calls, then untimed calls for at least 300\,ms;
+\item \emph{time}: 20 calls, each between two CUDA events; the median is reported;
+\item the SM clock is measured again.
+\end{enumerate}
+\code{fftCompare} alternates \cufft and our kernel for five rounds per size (batches 4096, 2048, 1024
+for 16384, 32768, 65536 points: $2^{26}$ points, 512\,MB moved per call) and prints one CSV line per
+series: \code{row,N,batch,round,impl,ms,gbps,mhz\_cool,mhz\_hot}. Throughput is input plus output
+bytes per second.
+
+\section{Clock stamps}
+The \code{timed()} entry points make consumer thread 0 write \code{clock64()} at every phase boundary
+of every signal into a device array; the \code{*Phases} tests print, per phase, the median and the
+mean cycles over all signals and the share of the whole. The paper's timeline figures are drawn
+from such a log (\file{data/h100/phases\_*.txt}) by \file{paper/tools/make\_figures.py}.
+
+\section{The \cufft baseline}
+\file{tst/benchmark.cpp} (\code{./bin/test\_benchmark}) measures \cufft for $N=2^8..2^{20}$ in half and
+single precision with the same number of points per size: time, throughput, the number of kernels
+per transform (one call captured into a CUDA graph), the work buffer, and the error. The result
+is \file{data/cufft\_baseline\_h100.csv}.
+
+\section{Build here, run there}
+The YSU cluster's compute nodes have no build tools for us; the binaries are built on sevan and
+copied. \file{sh/remote\_run.sh} does all of it from a shell with SSH access to both:
+\begin{lstlisting}[style=sh]
+sh/remote_run.sh -t test_unit_tests -T 00:15:00 -B 150 -w 600 -- -v1 fft16kForward
+\end{lstlisting}
+\begin{enumerate}
+\item \code{git pull} and \code{make <target>} on sevan (the build is resumed if it runs longer than
+  \code{-B} seconds);
+\item copy the binary to \code{\textasciitilde/hfft} on the cluster under a unique name
+  (\code{test\_unit\_tests\_MMDD-HHMM}), after deleting the binaries of finished jobs;
+\item \code{sbatch submit.sh <binary> <args>} per run (\file{sh/cluster/submit.sh}: one GPU, the
+  library path of the shared CUDA and Qt environments, the log in \code{logs/hfft\_<job>.log});
+  the job deletes its binary when it ends;
+\item with \code{-w} wait for the jobs and fetch the results.
+\end{enumerate}
+One-time setup of the cluster folder and of sevan: \file{sh/cluster/README.md}. On sevan the
+build directory is configured with \code{-DCUDA\_ARCH=90a-real}.

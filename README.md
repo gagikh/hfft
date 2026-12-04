@@ -1,6 +1,6 @@
 # hfft: half-precision FFTs as tensor-core GEMMs on the H100
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24750456.svg)](https://doi.org/10.5281/zenodo.24750456)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24750455.svg)](https://doi.org/10.5281/zenodo.24750455)
 
 Batched complex-to-complex FFTs in half precision (FP16 in and out, FP32 accumulation) for NVIDIA
 Hopper (H100). Each radix-16 stage of the FFT is a small GEMM on the tensor cores (`wgmma`), data
@@ -97,4 +97,4 @@ the CUDA toolkit, copy the toolkit's `include` folder there and set `-DVKFFT_CUD
 
 ## Licence and citation
 
-MIT (`LICENSE`). To cite hfft, use `CITATION.cff` (GitHub shows it as "Cite this repository"); DOI [10.5281/zenodo.24750456](https://doi.org/10.5281/zenodo.24750456).
+MIT (`LICENSE`). To cite hfft, use `CITATION.cff` (GitHub shows it as "Cite this repository"); DOI [10.5281/zenodo.24750455](https://doi.org/10.5281/zenodo.24750455).

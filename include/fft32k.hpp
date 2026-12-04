@@ -56,7 +56,9 @@ struct fft32k_t
     /// True when the current device can run it (compute capability 9.0, sm_90a code in the build)
     static bool available(std::string &why);
 
-    /// out[b] = FFT(in[b]), b < batch (asynchronous); in, out: batch x N half2, 16 B aligned
+    /// out[b] = FFT(in[b]), b < batch (asynchronous); in, out: batch x N half2, 16 B aligned, not
+    /// overlapping (out of place). Throws error_t on a negative batch, misaligned or overlapping arrays.
+    /// Kernel attributes are set once per device, so it can be called on several GPUs.
     static void forward(const half2 *in, half2 *out, int batch, cudaStream_t stream);
 
     /**

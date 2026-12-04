@@ -1,0 +1,70 @@
+node: gpu07
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.3) 2.39
+--- ./test_unit_tests_v2 fft16kPhases fftCompare
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+cycles per unit (SM clock, 3832 units; median, mean, share of the mean unit):
+  wait for the load          119    177.1   1.68 %
+  radix 4                   2845     2835   26.9 %
+  radix 4: sync              150    217.9   2.07 %
+  stage 0: wgmma            1106     1109   10.5 %
+  stage 0: sync                7        7 0.0664 %
+  stage 0: write            1265     1253   11.9 %
+  stage 0: sync               86    107.8   1.02 %
+  stage 1: wgmma             859      862   8.18 %
+  stage 1: sync                7        7 0.0664 %
+  stage 1: write            1981     1972   18.7 %
+  stage 1: sync               94    96.44  0.916 %
+  stage 2: wgmma             866    869.6   8.25 %
+  stage 2: sync               20       20   0.19 %
+  stage 2: write             593    630.6   5.99 %
+  stage 2: sync               92    75.88   0.72 %
+  store, next signal         295    294.4   2.79 %
+  unit                  1.045e+041.053e+04
+PASS   : UnitTests::fft16kPhases()
+row,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+row,16384,4096,0,cufft,0.3917,1370.6,1979.7,1973.1
+row,16384,4096,0,ours,0.2058,2609.2,1979.3,1957.9
+row,16384,4096,1,cufft,0.3920,1369.7,1979.3,1973.0
+row,16384,4096,1,ours,0.2038,2634.6,1979.3,1978.2
+row,16384,4096,2,cufft,0.3924,1368.1,1979.0,1964.0
+row,16384,4096,2,ours,0.2039,2633.2,1979.0,1979.3
+row,16384,4096,3,cufft,0.3922,1368.9,1980.0,1972.5
+row,16384,4096,3,ours,0.2045,2624.7,1979.3,1963.0
+row,16384,4096,4,cufft,0.3913,1372.1,1980.0,1979.9
+row,16384,4096,4,ours,0.2049,2619.6,1980.0,1962.5
+row,32768,2048,0,cufft,0.4399,1220.5,1978.9,1970.2
+row,32768,2048,0,ours,0.3066,1751.0,1979.1,2085.0
+row,32768,2048,1,cufft,0.4402,1219.6,1980.0,1980.0
+row,32768,2048,1,ours,0.3065,1751.8,1980.0,2085.0
+row,32768,2048,2,cufft,0.4389,1223.2,1995.0,1992.3
+row,32768,2048,2,ours,0.3156,1701.0,1995.0,1980.0
+row,32768,2048,3,cufft,0.4394,1221.8,1980.0,1980.0
+row,32768,2048,3,ours,0.3144,1707.5,1980.0,2010.4
+row,32768,2048,4,cufft,0.4395,1221.7,1980.0,1980.0
+row,32768,2048,4,ours,0.3070,1748.8,1980.0,2085.0
+row,65536,1024,0,cufft,0.5411,992.3,1980.0,1979.6
+row,65536,1024,0,ours,0.4650,1154.5,1980.0,2100.0
+row,65536,1024,1,cufft,0.5412,992.0,1995.0,1991.8
+row,65536,1024,1,ours,0.4691,1144.4,1995.0,1975.9
+row,65536,1024,2,cufft,0.5416,991.3,1980.0,1980.0
+row,65536,1024,2,ours,0.4739,1132.8,1978.3,1980.0
+row,65536,1024,3,cufft,0.5413,991.8,1980.0,1979.5
+row,65536,1024,3,ours,0.4648,1155.2,1980.0,2100.0
+row,65536,1024,4,cufft,0.5411,992.3,1995.0,1991.9
+row,65536,1024,4,ours,0.4738,1133.0,1995.0,1980.0
+PASS   : UnitTests::fftCompare()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 99927ms
+********* Finished testing of UnitTests *********
+--- exit code 0

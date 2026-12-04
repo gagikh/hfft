@@ -27,6 +27,10 @@ test & what it checks \\
   four $F_r$ of 65536-point pass 1 against \cufft. \\
 \code{fft16kPhases}, \code{fft32kPhases}, \code{fft64kPhases} & the clock-stamp tables. \\
 \code{fftCompare} & the paper's measurement (below). \\
+\code{fftBatchSweep} & the same protocol over batches of $2^{22}$ to $2^{28}$ points per call, three rounds (\code{sweep,} lines; needs \code{QTEST\_FUNCTION\_TIMEOUT=2400000}, since it runs longer than QtTest's 5-minute default). \\
+\code{vkfftCompare} & \cufft, VkFFT and ours alternating (\code{HFFT\_VKFFT} builds; \code{vk,} lines). \\
+\code{fftAccuracy} & the relative error of ours, \cufft (and VkFFT) on 256 signals per size: median and largest (\code{acc,} lines). \\
+\code{forwardArgs} & \code{forward()} rejects a negative batch, misaligned and overlapping arrays. \\
 \bottomrule
 \end{longtable}
 
@@ -54,7 +58,10 @@ warmer GPU than the first, and the order would decide the comparison. \code{time
 \code{fftCompare} alternates \cufft and our kernel for five rounds per size (batches 4096, 2048, 1024
 for 16384, 32768, 65536 points: $2^{26}$ points, 512\,MB moved per call) and prints one CSV line per
 series: \code{row,N,batch,round,impl,ms,gbps,mhz\_cool,mhz\_hot}. Throughput is input plus output
-bytes per second.
+bytes per second. The job logs of the paper's runs are in \file{data/h100/repro/};
+\file{paper/tools/repro\_stats.py} turns them into \file{data/h100/repro/summary.csv} and the paper's
+result tables, and \file{paper/tools/make\_figures.py} draws the throughput and batch-sweep figures
+from that summary.
 
 \section{Clock stamps}
 The \code{timed()} entry points make consumer thread 0 write \code{clock64()} at every phase boundary

@@ -311,27 +311,24 @@ CUtensorMap map_out(const half2 *out, int batch)
     return make_tensor_map(CU_TENSOR_MAP_DATA_TYPE_UINT32, 5, out, dims, strides, box);
 }
 
-/// Once per process: the shared memory opt-in, the register check of the handover, the SM count
+/// Once per device: the shared memory opt-in, the register check of the handover, the SM count
 int prepare()
 {
-    static const auto sms = [] {
+    return once_per_device([](int device) {
         CUDA_CHECK(cudaFuncSetAttribute(hfft_fft16k_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, SMEM_BYTES));
 #if HFFT_SETMAXNREG
         cudaFuncAttributes attributes = {};
         CUDA_CHECK(cudaFuncGetAttributes(&attributes, hfft_fft16k_kernel));
         if (HANDOVER_REGS != attributes.numRegs) {
-            CV_Error(cv::Error::StsInternal, "fft16k: the kernel has " + std::to_string(attributes.numRegs)
+            HFFT_ERROR("fft16k: the kernel has " + std::to_string(attributes.numRegs)
                                                  + " registers per thread, the register handover needs "
                                                  + std::to_string(HANDOVER_REGS));
         }
 #endif
-        auto device = 0;
         auto count = 0;
-        CUDA_CHECK(cudaGetDevice(&device));
         CUDA_CHECK(cudaDeviceGetAttribute(&count, cudaDevAttrMultiProcessorCount, device));
         return count;
-    }();
-    return sms;
+    });
 }
 
 void launch(const half2 *in, half2 *out, int batch, int stop, uint8_t *dump, long long *timing, cudaStream_t stream)
@@ -354,6 +351,7 @@ bool fft16k_t::available(std::string &why)
 
 void fft16k_t::forward(const half2 *in, half2 *out, int batch, cudaStream_t stream)
 {
+    check_forward_args("fft16k_t::forward", in, out, batch, N);
     launch(in, out, batch, 0, nullptr, nullptr, stream);
 }
 

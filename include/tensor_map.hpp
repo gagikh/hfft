@@ -45,7 +45,7 @@ inline encode_tiled_fn_t encode_tiled()
         const auto err = cudaGetDriverEntryPoint("cuTensorMapEncodeTiled", &p, cudaEnableDefault, &status);
 #endif
         if (cudaSuccess != err || cudaDriverEntryPointSuccess != status || nullptr == p) {
-            CV_Error(cv::Error::GpuApiCallError, "cuTensorMapEncodeTiled not found in the driver");
+            HFFT_ERROR("cuTensorMapEncodeTiled not found in the driver");
         }
         return reinterpret_cast<encode_tiled_fn_t>(p);
     }();
@@ -62,7 +62,7 @@ inline encode_tiled_fn_t encode_tiled()
  *                multiples of 16; any order, a dimension may be "inside" another)
  * @param box     box size per dimension (<= 256 each; box[0] * element bytes <= 128 for the swizzle)
  * @param swizzle the shared memory swizzle (default 128 B)
- * Throws cv::Exception with the CUresult and the arguments if the driver rejects the map.
+ * Throws HFFT::error_t with the CUresult and the arguments if the driver rejects the map.
  */
 inline CUtensorMap make_tensor_map(CUtensorMapDataType type, int rank, const void *ptr, const uint64_t *dims,
                                    const uint64_t *strides, const uint32_t *box,
@@ -99,7 +99,7 @@ inline CUtensorMap make_tensor_map(CUtensorMapDataType type, int rank, const voi
         for (auto i = 0; i < rank; ++i) {
             os << " " << box[i];
         }
-        CV_Error(cv::Error::GpuApiCallError, os.str());
+        HFFT_ERROR(os.str());
     }
     return map;
 }

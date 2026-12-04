@@ -139,7 +139,7 @@ tells stage 2 where to put output $i$ so that it lands at position $i$. Why not 
 order directly? Because stage 2's fragment layout, written in natural order, would hit the same
 banks; this order is the conflict-free one the model found.
 
-\paragraph{\code{prepare()}} runs once per process: it raises the kernel's dynamic shared memory
+\paragraph{\code{prepare()}} runs once per device (\code{once\_per\_device} in \file{include/common.hpp}, so several GPUs in one process each get their own settings): it raises the kernel's dynamic shared memory
 limit to 197\,KB (\code{cudaFuncAttributeMaxDynamicSharedMemorySize}), checks the register count
 against \code{HANDOVER\_REGS} and reads the SM count. \code{launch()} builds the two maps (they are
 cheap, 128\,B each, made per call because they contain the buffer addresses) and launches.

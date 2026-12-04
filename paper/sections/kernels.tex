@@ -8,7 +8,7 @@ warpgroups. Warpgroup 0 is the producer; one of its threads TMA-loads whole sign
 ring of two slots, and the warpgroup gives up its registers (\texttt{setmaxnreg.dec} to 40).
 Warpgroups 1 and 2 are the consumers (\texttt{setmaxnreg.inc} to 232; $128\cdot40+256\cdot232 =
 64512$ of the 65536 registers). Shared memory holds the ring ($2\times64$\,KB), the work buffer
-(64\,KB) and $\hat G$ (4\,KB). For signal $i$ in slot $s$ the consumers
+(64\,KB) and $\hat G$ (2\,KB of data in a 4\,KB region, Appendix~\ref{app:ghat}). For signal $i$ in slot $s$ the consumers
 (Fig.~\ref{fig:smem16k}; the synchronization in Fig.~\ref{fig:barriers16k}):
 \begin{enumerate}
 \item wait for the slot, do the radix-4 step with its twiddles $W_{16384}^{n'r}$ and write layout 0
@@ -20,13 +20,20 @@ Warpgroups 1 and 2 are the consumers (\texttt{setmaxnreg.inc} to 232; $128\cdot4
   and writes of the next layout, \texttt{fence.proxy.async}, consumer barrier;
 \item write the result of stage 2 into slot $s$, in the store order, and issue its TMA store.
 \end{enumerate}
-Table~\ref{tab:steps16k} lists the steps that took the kernel from 300 to 2600\,GB/s. Two were
+Table~\ref{tab:steps16k} lists the steps that took the kernel from 300 to 2640\,GB/s. Two were
 not about the FFT at all. Clock stamps at every phase boundary, written by one consumer thread,
 showed where the cycles went; they also acted as scheduling barriers and cut the register spill of
 stage 2 from 92 to 24 bytes, which itself raised the throughput by 28\,\%. The XOR addressing
-removed the rest of the spill. A signal now takes 10\,520 cycles at 1980\,MHz on 132 SMs, which is
-2.58\,TB/s. Fig.~\ref{fig:timeline16k} shows where they go: the radix-4 front takes 2841, the
-three \wgmma phases 2831 together, the three layout writes 3836, barriers and waits the rest.
+removed the rest of the spill. The clock stamps now give 10\,450 cycles per signal (median; three
+jobs on three nodes agree within 20 cycles), and Fig.~\ref{fig:timeline16k} shows where they go:
+the radix-4 front takes 2841, the three \wgmma phases 2831 together, the three layout writes 3836,
+barriers and waits the rest. These cycles do not account for all of the time under full load. At
+the 1950--1980\,MHz the SMs run at during our timings, 10\,450 cycles per signal on 132 SMs would be
+3.2\,TB/s, more than a device-to-device copy reaches (2983\,GB/s). The batch sweep
+(Section~\ref{sec:results}) gives about 12\,000 cycles per signal and SM at large batches, plus
+about 20\,\textmu s per call, and 2770\,GB/s at 16384 signals, 93\,\% of the copy. We attribute the
+difference to waits on DRAM when all SMs load and store at once, which the stamps of one consumer
+thread and their median do not show; we did not measure it directly.
 
 \begin{figure}[t]
 \centering
@@ -52,7 +59,7 @@ that \wgmma or the TMA store reads next is followed by \texttt{fence.proxy.async
 \centering
 \includegraphics[width=\textwidth]{figures/timeline16k.pdf}
 \caption{Two consecutive signals of the 16384-point kernel on one SM, drawn from the measured
-median of every phase (clock stamps, 3832 signals). The radix-4 front and the layout writes take most
+median of every phase (clock stamps, 3832 signals, job 407323). The radix-4 front and the layout writes take most
 of the time; the waits for the TMA load are short because the load of the next signal runs during the
 stages.}
 \label{fig:timeline16k}
@@ -60,7 +67,7 @@ stages.}
 
 \begin{table}[t]
 \centering\small
-\caption{The 16384-point kernel step by step (H100); cycles per signal and SM.}
+\caption{The 16384-point kernel step by step (H100, batch 4096); cycles per signal and SM from the clock stamps. Earlier rows: one run each during development; the final row: median of 35 rounds.}
 \label{tab:steps16k}
 \input{generated/steps16k.tex}
 \end{table}
@@ -94,7 +101,7 @@ $N$ & cluster? & why \\
 \end{table}
 
 \subsection{32768 points: a thread block cluster of two}
-Thread block clusters are used only here (Table~\ref{tab:clusters}). We use a cluster when one signal does not fit one SM \emph{and} the data that must move between the SMs is small compared with the signal. The SM-to-SM network carries about 19\,B/clock per SM, about four times less than an SM's own shared memory; at 32768 points the exchange limits the speed ($1.4\times$ \cufft against $1.9\times$ at 16384), and at 65536 points, with four SMs exchanging, it lost to the plain design. A two-pass 32768-point kernel without a cluster was not built, so there is no direct comparison; the two-pass 65536-point transform reaches 1150\,GB/s against 1660\,GB/s for the 32768-point cluster kernel.
+Thread block clusters are used only here (Table~\ref{tab:clusters}). We use a cluster when one signal does not fit one SM \emph{and} the data that must move between the SMs is small compared with the signal. The SM-to-SM network carries about 19\,B/clock per SM, about four times less than an SM's own shared memory; at 32768 points the exchange limits the speed ($1.42\times$ \cufft against $1.92\times$ at 16384), and at 65536 points, with four SMs exchanging, it lost to the plain design. A two-pass 32768-point kernel without a cluster was not built, so there is no direct comparison; the two-pass 65536-point transform reaches 1150\,GB/s against 1740\,GB/s for the 32768-point cluster kernel.
 
 A 32768-point signal (128\,KB) does not fit one thread block next to a work buffer, so a thread block cluster of
 two thread blocks shares it. With $n = n' + 4096\,n_3$, $n_3<8$, the kernel first does a radix-8
@@ -109,7 +116,7 @@ front data have arrived, so the consumer warpgroup that owns them may start stag
 peer's stage 2 has read its work buffer, so the remote writes of the next signal may begin). Each
 thread block sends and receives 64\,KB per signal; at the 19\Bpc per SM the cluster network carries
 (Section~\ref{sec:negative}) that is about 3400 of the signal's cycles, and it is what limits the
-kernel at 1660--1730\,GB/s.
+kernel at 1740\,GB/s (1680--1765 over 35 rounds).
 
 \begin{figure*}[t]
 \centering
@@ -136,6 +143,6 @@ $F_r = \mathrm{FFT}_{16384}(x_{4m+r})$. Pass 1 computes the four $F_r$ of each s
   4-point DFT over $r$ and writes four 16\,B runs, one per $b$.
 \end{itemize}
 Pass 2 runs at 2.79\,TB/s, near the DRAM peak. Pass 1 takes 16\,000 cycles per item against the
-16384-point kernel's 10\,520; the difference is the front, 7343 cycles, which waits on loads: each
+16384-point kernel's 10\,450, almost all of the difference in the front, which takes 7343 cycles against 2841 and waits on loads: each
 SM takes in 256\,KB per item to use 64\,KB of it. Section~\ref{sec:negative} gives the three ways
 of avoiding the fourfold intake we tried; all were slower.

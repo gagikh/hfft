@@ -24,6 +24,14 @@
  *     ./bin/test_unit_tests fftCompare            the paper's comparison: 16K / 32K / 64K against cuFFT
  *                                                 c16f, rounds of (cool down, warm up, time) alternating
  *                                                 cuFFT and ours; prints "row," CSV lines
+
+ *     ./bin/test_unit_tests vkfftCompare          (HFFT_VKFFT builds) cuFFT, VkFFT and ours alternating, as
+ *                                                 fftCompare, plus VkFFT's error; prints "vk," CSV lines
+ *     ./bin/test_unit_tests fftAccuracy           relative L2 error of ours, cuFFT c16f (and VkFFT) on 256 signals
+ *                                                 per size against cuFFT Z2Z; prints "acc," CSV lines
+ *     ./bin/test_unit_tests forwardArgs           forward() rejects a negative batch, misaligned and overlapping arrays
+ *     ./bin/test_unit_tests fftBatchSweep         fftCompare's protocol over batch sizes: 2^22 .. 2^28 points
+ *                                                 per call for each N, 3 rounds; prints "sweep," CSV lines
  */
 
 #include <common.hpp>
@@ -38,6 +46,9 @@
 #include "test_utils.hpp"
 
 #include <QtTest/QtTest>
+#if HFFT_VKFFT
+#include <vkFFT.h>
+#endif
 #include <cufft.h>
 #include <cufftXt.h>
 #include <cuda_fp16.h>
@@ -48,8 +59,10 @@
 #include <complex>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <random>
 #include <sstream>
 #include <string>
@@ -173,6 +186,10 @@ private slots:
     void fft64kForward();
     void fft64kPhases();
     void fftCompare();
+    void fftBatchSweep();
+    void forwardArgs();
+    void vkfftCompare();
+    void fftAccuracy();
 };
 
 void UnitTests::initTestCase()
@@ -396,8 +413,22 @@ struct fft_signals_t
     }
 };
 
+/// The relative L2 error of every signal of data.out against cuFFT Z2Z of data.in
+std::vector<double> errors_against_z2z(const fft_signals_t &data);
+
 /// The largest relative error of data.out against cuFFT Z2Z of data.in (printed per signal)
 double worst_against_z2z(const fft_signals_t &data)
+{
+    auto worst = 0.0;
+    auto b = 0;
+    for (const auto err : errors_against_z2z(data)) {
+        std::cerr << "signal " << b++ << ": relative error against cuFFT Z2Z " << err << std::endl;
+        worst = std::max(worst, err);
+    }
+    return worst;
+}
+
+std::vector<double> errors_against_z2z(const fft_signals_t &data)
 {
     const auto n = data.points;
     double2 *z = nullptr;
@@ -411,17 +442,15 @@ double worst_against_z2z(const fft_signals_t &data)
     std::vector<double2> ref(size_t(data.batch) * n);
     CUDA_CHECK(cudaMemcpy(ref.data(), z, ref.size() * sizeof(double2), cudaMemcpyDeviceToHost));
     cudaFree(z);
-    auto worst = 0.0;
+    std::vector<double> errors(data.batch);
     for (auto b = 0; b < data.batch; ++b) {
         std::vector<cplx> want(n);
         for (auto k = 0; k < n; ++k) {
             want[k] = {ref[size_t(b) * n + k].x, ref[size_t(b) * n + k].y};
         }
-        const auto err = rel_l2(data.host(data.out, b), want);
-        std::cerr << "signal " << b << ": relative error against cuFFT Z2Z " << err << std::endl;
-        worst = std::max(worst, err);
+        errors[b] = rel_l2(data.host(data.out, b), want);
     }
-    return worst;
+    return errors;
 }
 
 /// cuFFT c16f (CUDA_C_16F, forward) on data.in -> data.out, timed with time_calls (cool_down_ms: see there)
@@ -735,7 +764,7 @@ void UnitTests::tmaStoreStrided()
                                             200, 20);
             std::cerr << "  " << std::left << std::setw(56) << b.second << std::right << std::setw(8) << t.median
                       << " ms  " << bytes / (t.median * 1e6) << " GB/s" << std::endl;
-        } catch (const cv::Exception &e) {
+        } catch (const std::exception &e) {
             std::cerr << "  " << b.second << ": " << e.what() << std::endl;
         }
     }
@@ -1020,6 +1049,222 @@ void UnitTests::fftCompare()
                                    COOL_MS));
         }
     }
+}
+
+/**
+ * fftCompare's protocol over the batch size: for each N, batches whose total is 2^22 .. 2^28 points
+ * (16 MB .. 1 GB of input), SWEEP_ROUNDS rounds of (cuFFT, ours) per batch, each series after a
+ * COOL_MS cool-down. Shows where each kernel reaches its throughput and that the comparison of
+ * fftCompare does not depend on the batch chosen there. 64K: the plan's group is the batch, as in
+ * fftCompare. Output: one "sweep,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" line per series.
+ */
+void UnitTests::fftBatchSweep()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto SWEEP_ROUNDS = 3;
+    constexpr auto COOL_MS = 3000;
+    constexpr auto MIN_POINTS = 1 << 22;
+    constexpr auto MAX_POINTS = 1 << 28;
+    std::cerr << std::fixed << std::setprecision(4)
+              << "sweep,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" << std::endl;
+    const auto print = [](int n, int batch, int round, const char *impl, const HFFT::stat_t &t) {
+        const auto bytes = 2.0 * batch * n * 4.0;
+        std::cerr << "sweep," << n << ',' << batch << ',' << round << ',' << impl << ',' << t.median << ','
+                  << std::setprecision(1) << bytes / (t.median * 1e6) << ',' << t.mhz_cool << ',' << t.mhz_hot
+                  << std::setprecision(4) << std::endl;
+    };
+    // one size: every batch from MIN_POINTS / n to MAX_POINTS / n (powers of two); make(data) returns
+    // the call that runs ours on data (it may hold a plan)
+    const auto sweep = [&](int n, const auto &make) {
+        for (auto batch = MIN_POINTS / n; MAX_POINTS / n >= batch; batch <<= 1) {
+            fft_signals_t data(batch, false, n);
+            const auto ours = make(data);
+            for (auto round = 0; round < SWEEP_ROUNDS; ++round) {
+                print(n, batch, round, "cufft", cufft_c16f(data, COOL_MS));
+                print(n, batch, round, "ours", HFFT::time_calls(ours, nullptr, 3, 300, 20, COOL_MS));
+            }
+        }
+    };
+    sweep(fft_t::N, [](const fft_signals_t &data) {
+        return std::function<void()>([&data] { fft_t::forward(data.in, data.out, data.batch, nullptr); });
+    });
+    sweep(fft32_t::N, [](const fft_signals_t &data) {
+        return std::function<void()>([&data] { fft32_t::forward(data.in, data.out, data.batch, nullptr); });
+    });
+    sweep(fft64_t::N, [](const fft_signals_t &data) {
+        const auto plan = std::make_shared<fft64_t>(data.batch);
+        return std::function<void()>([&data, plan] { plan->forward(data.in, data.out, data.batch, nullptr); });
+    });
+}
+
+/// forward() checks its arguments: a negative batch, misaligned or overlapping arrays throw error_t;
+/// batch 0 is a no-op; the 64K plan rejects group <= 0
+void UnitTests::forwardArgs()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    fft_signals_t data(2, false, fft64_t::N); // room for 2 signals of 64K = 8 of 16K
+    const auto *in = data.in;
+    auto *out = data.out;
+    const auto *odd = reinterpret_cast<const half2 *>(reinterpret_cast<const char *>(in) + 4);
+    QVERIFY_EXCEPTION_THROWN(fft_t::forward(in, out, -1, nullptr), HFFT::error_t);
+    QVERIFY_EXCEPTION_THROWN(fft_t::forward(odd, out, 1, nullptr), HFFT::error_t);
+    QVERIFY_EXCEPTION_THROWN(fft_t::forward(in, data.in + fft_t::N, 2, nullptr), HFFT::error_t);
+    QVERIFY_EXCEPTION_THROWN(fft_t::forward(in, data.in, 1, nullptr), HFFT::error_t);
+    QVERIFY_EXCEPTION_THROWN(fft32_t::forward(in, data.in + 1024, 1, nullptr), HFFT::error_t);
+    QVERIFY_EXCEPTION_THROWN(fft64_t(0), HFFT::error_t);
+    const fft64_t plan(1);
+    QVERIFY_EXCEPTION_THROWN(plan.forward(in, data.in, 1, nullptr), HFFT::error_t);
+    fft_t::forward(in, out, 0, nullptr);   // no-op
+    fft_t::forward(in, out, 1, nullptr);   // valid: no throw
+    plan.forward(in, out, 2, nullptr);
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+#if HFFT_VKFFT
+/// VkFFT, CUDA backend, forward, out of place on data.in -> data.out. halfPrecision = 1: half storage,
+/// single-precision arithmetic (VkFFT's API guide), i.e. the same storage and arithmetic precision as ours
+class vkfft_plan_t
+{
+public:
+    explicit vkfft_plan_t(const fft_signals_t &data)
+        : m_in(data.in), m_out(data.out), m_bytes(uint64_t(data.batch) * data.points * sizeof(half2))
+    {
+        CUDA_CHECK(cudaFree(nullptr)); // the primary context exists
+        auto ordinal = 0;
+        CUDA_CHECK(cudaGetDevice(&ordinal));
+        if (CUDA_SUCCESS != cuDeviceGet(&m_device, ordinal)) {
+            HFFT_ERROR("cuDeviceGet failed");
+        }
+        VkFFTConfiguration c = {};
+        c.FFTdim = 1;
+        c.size[0] = uint64_t(data.points);
+        c.numberBatches = uint64_t(data.batch);
+        c.halfPrecision = 1;
+        c.device = &m_device;
+        c.stream = &m_stream;
+        c.num_streams = 1;
+        c.isInputFormatted = 1;
+        c.inputBuffer = &m_in;
+        c.inputBufferSize = &m_bytes;
+        c.buffer = &m_out;
+        c.bufferSize = &m_bytes;
+        const auto r = initializeVkFFT(&m_app, c);
+        if (VKFFT_SUCCESS != r) {
+            HFFT_ERROR("initializeVkFFT failed: VkFFTResult " + std::to_string(int(r)));
+        }
+    }
+    ~vkfft_plan_t() { deleteVkFFT(&m_app); }
+    vkfft_plan_t(const vkfft_plan_t &) = delete;
+    vkfft_plan_t &operator=(const vkfft_plan_t &) = delete;
+
+    void forward()
+    {
+        VkFFTLaunchParams p = {};
+        p.inputBuffer = &m_in;
+        p.buffer = &m_out;
+        const auto r = VkFFTAppend(&m_app, -1, &p);
+        if (VKFFT_SUCCESS != r) {
+            HFFT_ERROR("VkFFTAppend failed: VkFFTResult " + std::to_string(int(r)));
+        }
+    }
+
+private:
+    void *m_in = nullptr;
+    void *m_out = nullptr;
+    uint64_t m_bytes = 0;
+    CUdevice m_device = 0;
+    cudaStream_t m_stream = nullptr;
+    VkFFTApplication m_app = {};
+};
+#endif
+
+/**
+ * VkFFT as a second baseline: fftCompare's protocol (cool-down, warm-up, 20 timed calls, the SM clock)
+ * with cuFFT, VkFFT and ours alternating, ROUNDS rounds per size, the batches of fftCompare; then the
+ * largest relative error of VkFFT on 16 signals against cuFFT Z2Z. Output: "vk,N,batch,round,impl,ms,
+ * gbps,mhz_cool,mhz_hot" lines and one "vkerr,N,worst" line per size.
+ */
+void UnitTests::vkfftCompare()
+{
+#if !HFFT_VKFFT
+    QSKIP("built without HFFT_VKFFT");
+#else
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto ROUNDS = 5;
+    constexpr auto COOL_MS = 3000;
+    std::cerr << std::fixed << std::setprecision(4) << "vk,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" << std::endl;
+    const auto print = [](int n, int batch, int round, const char *impl, const HFFT::stat_t &t) {
+        const auto bytes = 2.0 * batch * n * 4.0;
+        std::cerr << "vk," << n << ',' << batch << ',' << round << ',' << impl << ',' << t.median << ','
+                  << std::setprecision(1) << bytes / (t.median * 1e6) << ',' << t.mhz_cool << ',' << t.mhz_hot
+                  << std::setprecision(4) << std::endl;
+    };
+    const auto compare = [&](int n, int batch, const std::function<void(const fft_signals_t &)> &ours) {
+        {
+            fft_signals_t data(batch, false, n);
+            vkfft_plan_t vk(data);
+            for (auto round = 0; round < ROUNDS; ++round) {
+                print(n, batch, round, "cufft", cufft_c16f(data, COOL_MS));
+                print(n, batch, round, "vkfft", HFFT::time_calls([&] { vk.forward(); }, nullptr, 3, 300, 20, COOL_MS));
+                print(n, batch, round, "ours", HFFT::time_calls([&] { ours(data); }, nullptr, 3, 300, 20, COOL_MS));
+            }
+        }
+        fft_signals_t small(16, false, n);
+        vkfft_plan_t vk(small);
+        vk.forward();
+        CUDA_CHECK(cudaDeviceSynchronize());
+        const auto worst = worst_against_z2z(small); // prints one line per signal first
+        std::cerr << "vkerr," << n << ',' << std::scientific << worst << std::fixed << std::endl;
+    };
+    compare(fft_t::N, 4096, [](const fft_signals_t &d) { fft_t::forward(d.in, d.out, d.batch, nullptr); });
+    compare(fft32_t::N, 2048, [](const fft_signals_t &d) { fft32_t::forward(d.in, d.out, d.batch, nullptr); });
+    const fft64_t plan(1024);
+    compare(fft64_t::N, 1024, [&](const fft_signals_t &d) { plan.forward(d.in, d.out, d.batch, nullptr); });
+#endif
+}
+
+/**
+ * The accuracy of the paper: SIGNALS random signals per size (inputs uniform in [-1, 1), rounded to
+ * half), each implementation's output against cuFFT Z2Z of the same inputs; the median and the
+ * largest relative L2 error. Output: "acc,N,impl,signals,median,max" lines.
+ */
+void UnitTests::fftAccuracy()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto SIGNALS = 256;
+    std::cerr << "acc,N,impl,signals,median,max" << std::endl;
+    const auto report = [](int n, const char *impl, std::vector<double> e) {
+        std::sort(e.begin(), e.end());
+        const auto median = 0.5 * (e[e.size() / 2 - 1] + e[e.size() / 2]);
+        std::cerr << "acc," << n << ',' << impl << ',' << e.size() << ',' << std::scientific << std::setprecision(4)
+                  << median << ',' << e.back() << std::fixed << std::endl;
+    };
+    const auto measure = [&](int n, const std::function<void(const fft_signals_t &)> &ours) {
+        fft_signals_t data(SIGNALS, false, n);
+        ours(data);
+        CUDA_CHECK(cudaDeviceSynchronize());
+        report(n, "ours", errors_against_z2z(data));
+        cufft_c16f(data, 0); // leaves cuFFT's result in data.out
+        report(n, "cufft", errors_against_z2z(data));
+#if HFFT_VKFFT
+        vkfft_plan_t vk(data);
+        vk.forward();
+        CUDA_CHECK(cudaDeviceSynchronize());
+        report(n, "vkfft", errors_against_z2z(data));
+#endif
+    };
+    measure(fft_t::N, [](const fft_signals_t &d) { fft_t::forward(d.in, d.out, d.batch, nullptr); });
+    measure(fft32_t::N, [](const fft_signals_t &d) { fft32_t::forward(d.in, d.out, d.batch, nullptr); });
+    const fft64_t plan(SIGNALS);
+    measure(fft64_t::N, [&](const fft_signals_t &d) { plan.forward(d.in, d.out, d.batch, nullptr); });
 }
 
 QTEST_MAIN(UnitTests)

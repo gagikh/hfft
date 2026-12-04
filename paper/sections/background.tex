@@ -13,7 +13,7 @@ Some words are used in more than one sense; we use them as follows.
   one SM; a warpgroup is 4 warps (128 threads), the unit that issues a \wgmma.
 \item \emph{Thread block cluster} (a CUDA feature) versus \emph{GPU cluster}. A thread block
   cluster is a group of thread blocks of one kernel that the hardware runs at the same time on SMs
-  of the same GPC (a group of 16--18 SMs), and that can read and write each other's shared memory
+  of the same GPC (a group of up to 18 SMs), and that can read and write each other's shared memory
   (\emph{distributed shared memory}) and synchronize with each other. Its blocks run on
   \emph{different} SMs; it is the way to make several SMs work on a problem that does not fit one
   SM, without a pass through global memory. We call the SM-to-SM path these accesses take the
@@ -42,8 +42,8 @@ pointwise multiplication by twiddle factors $W_N^{n_1 k_2}$, and $N_2$ DFTs of l
 $N_1$~\cite{cooley1965,vanloan1992}; the four-step form of Bailey~\cite{bailey1990} applies it once
 with two large factors. Applied repeatedly with a fixed radix $R$, every stage is a batch of
 $R$-point DFTs, i.e.\ the product of an $(N/R)\times R$ matrix of rows with the $R\times R$ DFT
-matrix. Tensor cores multiply such matrices: for $R=16$ a stage does $8R=128$ real multiply-adds per
-point, about six times the operations of a radix-16 butterfly network, but on hardware whose tensor
+matrix. Tensor cores multiply such matrices: for $R=16$ a stage does $4R=64$ real multiply-adds ($128$ flops) per
+point, about six times the flops of a radix-16 butterfly network, but on hardware whose tensor
 rate exceeds its memory bandwidth by two orders of magnitude the extra operations are free as long as
 the data stay on chip. Earlier tensor-core FFTs used this on Volta and Ampere with \texttt{wmma} or
 \texttt{mma} fragments in registers (Section~\ref{sec:related}).

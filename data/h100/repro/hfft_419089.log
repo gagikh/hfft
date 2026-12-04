@@ -1,0 +1,51 @@
+node: gpu05
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.3) 2.39
+--- ./test_unit_tests_cmp1 fftCompare
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+row,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+row,16384,4096,0,cufft,0.3898,1377.2,1980.0,1979.9
+row,16384,4096,0,ours,0.2037,2635.6,1980.0,1965.0
+row,16384,4096,1,cufft,0.3903,1375.4,1994.9,1980.0
+row,16384,4096,1,ours,0.2036,2636.9,1994.9,1964.9
+row,16384,4096,2,cufft,0.3919,1369.8,1980.0,1972.7
+row,16384,4096,2,ours,0.2024,2652.3,1994.9,1978.2
+row,16384,4096,3,cufft,0.3910,1372.9,1980.0,1978.7
+row,16384,4096,3,ours,0.2026,2649.6,1979.9,1972.1
+row,16384,4096,4,cufft,0.3909,1373.5,1980.0,1966.8
+row,16384,4096,4,ours,0.2047,2622.7,1980.0,1958.4
+row,32768,2048,0,cufft,0.4400,1220.0,1980.0,1978.7
+row,32768,2048,0,ours,0.3049,1760.6,1980.0,2099.3
+row,32768,2048,1,cufft,0.4397,1221.0,1980.0,1974.8
+row,32768,2048,1,ours,0.3061,1753.7,1980.0,2098.0
+row,32768,2048,2,cufft,0.4402,1219.6,1979.9,1979.9
+row,32768,2048,2,ours,0.3063,1753.0,1979.9,2099.3
+row,32768,2048,3,cufft,0.4400,1220.2,1994.9,1983.5
+row,32768,2048,3,ours,0.3080,1742.9,1994.9,2096.0
+row,32768,2048,4,cufft,0.4400,1220.1,1980.0,1980.0
+row,32768,2048,4,ours,0.3074,1746.4,1980.0,2099.4
+row,65536,1024,0,cufft,0.5411,992.2,1979.9,1980.0
+row,65536,1024,0,ours,0.4666,1150.7,1979.9,2099.3
+row,65536,1024,1,cufft,0.5412,992.0,1980.0,1980.0
+row,65536,1024,1,ours,0.4665,1150.8,1980.0,2099.2
+row,65536,1024,2,cufft,0.5409,992.5,1980.0,1980.0
+row,65536,1024,2,ours,0.4671,1149.4,1980.0,2098.9
+row,65536,1024,3,cufft,0.5414,991.6,1980.0,1980.0
+row,65536,1024,3,ours,0.4666,1150.5,1980.0,2099.4
+row,65536,1024,4,cufft,0.5412,992.0,1980.0,1980.0
+row,65536,1024,4,ours,0.4765,1126.6,1980.0,1980.0
+PASS   : UnitTests::fftCompare()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 99960ms
+********* Finished testing of UnitTests *********
+--- exit code 0

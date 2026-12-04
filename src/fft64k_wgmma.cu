@@ -370,34 +370,34 @@ CUtensorMap map_scratch(const half2 *scratch, int items)
     return make_tensor_map(CU_TENSOR_MAP_DATA_TYPE_UINT32, 5, scratch, dims, strides, box);
 }
 
-/// Once per process: the shared memory opt-in, the register check of the handover, the SM count
+/// Once per device: the shared memory opt-in, the register check of the handover, the SM count
 int sm_count()
 {
-    static const auto sms = [] {
+    return once_per_device([](int device) {
         CUDA_CHECK(
             cudaFuncSetAttribute(hfft_fft64k_pass1_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, SMEM_BYTES));
 #if HFFT_SETMAXNREG
         cudaFuncAttributes attributes = {};
         CUDA_CHECK(cudaFuncGetAttributes(&attributes, hfft_fft64k_pass1_kernel));
         if (HANDOVER_REGS != attributes.numRegs) {
-            CV_Error(cv::Error::StsInternal, "fft64k: pass 1 has " + std::to_string(attributes.numRegs)
+            HFFT_ERROR("fft64k: pass 1 has " + std::to_string(attributes.numRegs)
                                                  + " registers per thread, the register handover needs "
                                                  + std::to_string(HANDOVER_REGS));
         }
 #endif
-        auto device = 0;
         auto count = 0;
-        CUDA_CHECK(cudaGetDevice(&device));
         CUDA_CHECK(cudaDeviceGetAttribute(&count, cudaDevAttrMultiProcessorCount, device));
         return count;
-    }();
-    return sms;
+    });
 }
 
 } // namespace
 
-fft64k_t::fft64k_t(int group) : m_group(std::max(1, group))
+fft64k_t::fft64k_t(int group) : m_group(group)
 {
+    if (0 >= group) {
+        HFFT_ERROR("fft64k_t: group " + std::to_string(group) + " <= 0");
+    }
     CUDA_CHECK(cudaMalloc(&m_scratch, size_t(m_group) * BYTES));
 }
 
@@ -441,6 +441,7 @@ void fft64k_t::pass2(const half2 *scratch, half2 *out, int batch, cudaStream_t s
 
 void fft64k_t::forward(const half2 *in, half2 *out, int batch, cudaStream_t stream) const
 {
+    check_forward_args("fft64k_t::forward", in, out, batch, N);
     for (auto s = 0; s < batch; s += m_group) {
         const auto n = std::min(m_group, batch - s);
         pass1(in + size_t(s) * N, m_scratch, n, nullptr, stream);

@@ -36,7 +36,7 @@ TMA store of 16\,B rows & 674\,GB/s \\
 
 \paragraph{32768 points.}
 \emph{Overlap.} Sending the remote half of the radix-8 outputs while the local half already runs
-stage 0 (a third cluster mbarrier W) gave 1570\,GB/s against the exchange design's 1660--1730: the
+stage 0 (a third cluster mbarrier W) gave 1570\,GB/s against the exchange design's 1740: the
 remote stores, now interleaved with \wgmma and the layout writes, slowed both thread blocks.
 \emph{Decimation in time.} With $n = 2m+p$ each thread block computes
 $F_p = \mathrm{FFT}_{16384}(x_{2m+p})$ with the 16384-point kernel, both halves of the signal
@@ -63,7 +63,7 @@ L2's output, which the fourfold reading does not exhaust.
 \begin{table}[t]
 \centering\small
 \caption{The front of the 65536-point pass 1: cycles per item (median) and the throughput of the
-whole transform (batch 1024; \cufft: 991\,GB/s).}
+whole transform (batch 1024; each design in its own job; \cufft: 992\,GB/s).}
 \label{tab:front64k}
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{lrr}

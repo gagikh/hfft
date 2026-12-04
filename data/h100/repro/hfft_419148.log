@@ -1,0 +1,117 @@
+node: gpu07
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.3) 2.39
+--- ./test_unit_tests_v3 vkfftCompare
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+vk,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+vk,16384,4096,0,cufft,0.3901,1376.4,1980.0,1980.0
+vk,16384,4096,0,vkfft,0.2849,1884.7,1980.0,1980.0
+vk,16384,4096,0,ours,0.2040,2631.3,1980.0,1957.3
+vk,16384,4096,1,cufft,0.3909,1373.3,1980.0,1972.9
+vk,16384,4096,1,vkfft,0.2843,1888.4,1977.9,1980.0
+vk,16384,4096,1,ours,0.2028,2647.3,1978.3,1957.1
+vk,16384,4096,2,cufft,0.3896,1378.1,1995.0,1994.3
+vk,16384,4096,2,vkfft,0.2837,1892.6,1995.0,1995.0
+vk,16384,4096,2,ours,0.2044,2626.2,1995.0,1950.8
+vk,16384,4096,3,cufft,0.3901,1376.4,1980.0,1979.5
+vk,16384,4096,3,vkfft,0.2845,1887.2,1980.0,1980.0
+vk,16384,4096,3,ours,0.2022,2654.8,1980.0,1978.9
+vk,16384,4096,4,cufft,0.3906,1374.6,1980.0,1972.9
+vk,16384,4096,4,vkfft,0.2858,1878.6,1980.0,1974.8
+vk,16384,4096,4,ours,0.2047,2622.9,1980.0,1945.1
+vkerr,16384,signal 0: relative error against cuFFT Z2Z 2.0735e-04
+signal 1: relative error against cuFFT Z2Z 2.0787e-04
+signal 2: relative error against cuFFT Z2Z 2.0951e-04
+signal 3: relative error against cuFFT Z2Z 2.0686e-04
+signal 4: relative error against cuFFT Z2Z 2.0693e-04
+signal 5: relative error against cuFFT Z2Z 2.0878e-04
+signal 6: relative error against cuFFT Z2Z 2.0606e-04
+signal 7: relative error against cuFFT Z2Z 2.0933e-04
+signal 8: relative error against cuFFT Z2Z 2.0800e-04
+signal 9: relative error against cuFFT Z2Z 2.0813e-04
+signal 10: relative error against cuFFT Z2Z 2.0580e-04
+signal 11: relative error against cuFFT Z2Z 2.0709e-04
+signal 12: relative error against cuFFT Z2Z 2.0797e-04
+signal 13: relative error against cuFFT Z2Z 2.0680e-04
+signal 14: relative error against cuFFT Z2Z 2.0716e-04
+signal 15: relative error against cuFFT Z2Z 2.0789e-04
+2.0951e-04
+vk,32768,2048,0,cufft,0.4403,1219.5,1980.0,1968.9
+vk,32768,2048,0,vkfft,0.5691,943.4,1979.4,1993.3
+vk,32768,2048,0,ours,0.3156,1701.1,1980.0,1980.0
+vk,32768,2048,1,cufft,0.4394,1221.9,1980.0,1994.0
+vk,32768,2048,1,vkfft,0.5698,942.2,1979.3,1986.1
+vk,32768,2048,1,ours,0.3163,1697.6,1980.0,1980.0
+vk,32768,2048,2,cufft,0.4397,1221.0,1980.0,1980.0
+vk,32768,2048,2,vkfft,0.5719,938.8,1980.0,1980.0
+vk,32768,2048,2,ours,0.3158,1700.0,1980.0,1980.0
+vk,32768,2048,3,cufft,0.4397,1221.0,1980.0,1979.7
+vk,32768,2048,3,vkfft,0.5705,941.0,1980.0,1980.0
+vk,32768,2048,3,ours,0.3150,1704.2,1980.0,1980.0
+vk,32768,2048,4,cufft,0.4384,1224.5,1980.0,2010.0
+vk,32768,2048,4,vkfft,0.5713,939.7,1980.0,1980.0
+vk,32768,2048,4,ours,0.3041,1765.4,1980.0,1974.9
+vkerr,32768,signal 0: relative error against cuFFT Z2Z 2.9150e-04
+signal 1: relative error against cuFFT Z2Z 2.9432e-04
+signal 2: relative error against cuFFT Z2Z 2.9392e-04
+signal 3: relative error against cuFFT Z2Z 2.9373e-04
+signal 4: relative error against cuFFT Z2Z 2.9223e-04
+signal 5: relative error against cuFFT Z2Z 2.9234e-04
+signal 6: relative error against cuFFT Z2Z 2.9421e-04
+signal 7: relative error against cuFFT Z2Z 2.9418e-04
+signal 8: relative error against cuFFT Z2Z 2.9299e-04
+signal 9: relative error against cuFFT Z2Z 2.9368e-04
+signal 10: relative error against cuFFT Z2Z 2.9221e-04
+signal 11: relative error against cuFFT Z2Z 2.9211e-04
+signal 12: relative error against cuFFT Z2Z 2.9182e-04
+signal 13: relative error against cuFFT Z2Z 2.9442e-04
+signal 14: relative error against cuFFT Z2Z 2.9229e-04
+signal 15: relative error against cuFFT Z2Z 2.9311e-04
+2.9442e-04
+vk,65536,1024,0,cufft,0.5404,993.5,1978.5,1980.0
+vk,65536,1024,0,vkfft,0.5722,938.2,1978.9,1980.0
+vk,65536,1024,0,ours,0.4630,1159.4,1980.0,2099.5
+vk,65536,1024,1,cufft,0.5399,994.4,1995.0,2003.7
+vk,65536,1024,1,vkfft,0.5734,936.2,1980.0,1980.0
+vk,65536,1024,1,ours,0.4624,1161.1,1980.0,2099.5
+vk,65536,1024,2,cufft,0.5407,992.9,1995.0,1980.0
+vk,65536,1024,2,vkfft,0.5737,935.8,1980.0,1980.0
+vk,65536,1024,2,ours,0.4631,1159.2,1980.0,2099.9
+vk,65536,1024,3,cufft,0.5402,993.9,1995.0,1995.0
+vk,65536,1024,3,vkfft,0.5696,942.6,1995.0,1995.0
+vk,65536,1024,3,ours,0.4636,1158.0,1995.0,2099.7
+vk,65536,1024,4,cufft,0.5402,993.8,1995.0,1980.0
+vk,65536,1024,4,vkfft,0.5718,938.9,1980.0,1980.0
+vk,65536,1024,4,ours,0.4626,1160.5,1980.0,2099.8
+vkerr,65536,signal 0: relative error against cuFFT Z2Z 2.9387e-04
+signal 1: relative error against cuFFT Z2Z 2.9281e-04
+signal 2: relative error against cuFFT Z2Z 2.9403e-04
+signal 3: relative error against cuFFT Z2Z 2.9206e-04
+signal 4: relative error against cuFFT Z2Z 2.9526e-04
+signal 5: relative error against cuFFT Z2Z 2.9224e-04
+signal 6: relative error against cuFFT Z2Z 2.9375e-04
+signal 7: relative error against cuFFT Z2Z 2.9161e-04
+signal 8: relative error against cuFFT Z2Z 2.9349e-04
+signal 9: relative error against cuFFT Z2Z 2.9343e-04
+signal 10: relative error against cuFFT Z2Z 2.9224e-04
+signal 11: relative error against cuFFT Z2Z 2.9353e-04
+signal 12: relative error against cuFFT Z2Z 2.9286e-04
+signal 13: relative error against cuFFT Z2Z 2.9368e-04
+signal 14: relative error against cuFFT Z2Z 2.9279e-04
+signal 15: relative error against cuFFT Z2Z 2.9421e-04
+2.9526e-04
+PASS   : UnitTests::vkfftCompare()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 152601ms
+********* Finished testing of UnitTests *********
+--- exit code 0

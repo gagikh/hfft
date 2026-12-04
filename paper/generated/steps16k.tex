@@ -1,4 +1,6 @@
-% typed in from the step logs of the 16K kernel (TODO(data): regenerate from a benchmark CSV)
+% the development steps of the 16K kernel: earlier rows from the step logs (one run each, batch 4096);
+% the last row and cuFFT from data/h100/repro (paper/tools/repro_stats.py: median of 35 rounds;
+% cycles: the fft16kPhases median of jobs 419117, 419137, 419138)
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{lrr}
 \toprule
@@ -8,8 +10,8 @@ one signal per block & $\approx$300 & \\
 persistent, warp spec. & 1380 & \\
 + clock stamps (spill 24 B) & 1770 & \\
 + GF(2)-linear addresses & 2500 & 11\,070 \\
-+ stage-1 twiddles & 2550--2620 & 10\,520 \\
++ stage-1 twiddles (final) & 2637 & 10\,450 \\
 \midrule
-\cufft, \cfhalf & 1404 & \\
+\cufft, \cfhalf & 1373 & \\
 \bottomrule
 \end{tabular}

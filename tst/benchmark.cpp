@@ -327,7 +327,7 @@ int main(int argc, char *argv[])
     }
     try {
         return HFFT::run(options.get_list("sizes"), types);
-    } catch (const cv::Exception &e) {
+    } catch (const std::exception &e) {
         std::cerr << e.what() << std::endl;
         return 1;
     }

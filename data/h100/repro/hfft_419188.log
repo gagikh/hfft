@@ -1,0 +1,30 @@
+node: gpu07
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.3) 2.39
+--- ./test_unit_tests_v4 fftAccuracy
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+acc,N,impl,signals,median,max
+acc,16384,ours,256,4.5713e-04,4.6472e-04
+acc,16384,cufft,256,1.6457e-03,1.6676e-03
+acc,16384,vkfft,256,2.0766e-04,2.1074e-04
+acc,32768,ours,256,4.5465e-04,4.5921e-04
+acc,32768,cufft,256,1.6968e-03,1.7108e-03
+acc,32768,vkfft,256,2.9330e-04,2.9597e-04
+acc,65536,ours,256,5.0212e-04,5.0553e-04
+acc,65536,cufft,256,1.7910e-03,1.8031e-03
+acc,65536,vkfft,256,2.9320e-04,2.9526e-04
+PASS   : UnitTests::fftAccuracy()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 3819ms
+********* Finished testing of UnitTests *********
+--- exit code 0

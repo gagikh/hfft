@@ -1,11 +1,12 @@
 \section{Methodology}
 \label{sec:method}
 \paragraph{System.}
-All measurements ran on the YSU GPU cluster (Yerevan State University), on nodes with NVIDIA H100
-80\,GB HBM3 GPUs (SXM, 132 SMs, 50\,MiB L2, DRAM peak 3352\,GB/s), one GPU per job, submitted through
-Slurm; CUDA runtime 13.1, driver 13.0, \cufft from the same toolkit. The kernels are compiled for
-\texttt{sm\_90a} on a separate build machine and copied to the YSU cluster.
-% TODO(Gagik): node model, host CPUs, and whether all jobs ran on the same node (gpu01 in the logs).
+All measurements ran on the YSU GPU cluster (Yerevan State University), on nodes with eight NVIDIA H100
+80\,GB HBM3 GPUs each (SXM, 132 SMs, 50\,MiB L2, DRAM peak 3352\,GB/s), two 56-core host CPUs and
+2\,TB of memory. A job gets one GPU through Slurm; the other GPUs of the node may run other users'
+jobs at the same time. CUDA runtime and \cufft 13.1, drivers 580.105 and 590.48 (the nodes
+differed). The kernels are compiled for \texttt{sm\_90a} on a separate build machine and copied to
+the cluster. The jobs ran on four different nodes (Section~\ref{sec:results}).
 
 \paragraph{The clock is not locked.}
 As users of the shared YSU cluster we cannot fix the GPU clocks: the SM clock boosts up to 1980\,MHz on a
@@ -22,10 +23,24 @@ state:
 \item the SM clock is measured again.
 \end{enumerate}
 \cufft and our kernel alternate (\cufft, ours, \cufft, ours, \dots) for five rounds per size, so both
-see the same sequence of cool-downs and loads, and we report the median over the rounds together with
-the clocks before and after the timed calls. Our kernels and \cufft are memory bound, so their
-time depends on the SM clock less than a GEMM's does; the clock readings show how far it moved.
-% TODO(data): fill in from the fftCompare run (mhz_cool / mhz_hot, spread over the rounds).
+see the same sequence of cool-downs and loads. We ran this protocol in seven jobs on four nodes
+(gpu03, gpu04, gpu05, gpu07), six as \texttt{fftCompare} and one as \texttt{vkfftCompare}, which
+adds VkFFT to the alternation, and report the median and the range over all 35 rounds per size.
+The clock readings stay close to the boost clock: before the timed calls 1974--1995\,MHz, after
+\cufft 1962--2010\,MHz, after our 16384-point kernel 1945--1979\,MHz. After our 32768- and
+65536-point kernels the probe sometimes reads up to 2100\,MHz, above the GPU's 1980\,MHz maximum, so
+it is not reliable right after those kernels; we use the readings only to show that the clock did
+not fall under load. Our kernels and \cufft are memory bound, so their time depends on the SM clock
+less than a GEMM's does.
+
+\paragraph{Baselines.}
+\cufft (above) and VkFFT~\cite{tolmachev2023vkfft} (commit \texttt{066a17c}, its CUDA backend,
+\texttt{halfPrecision}: half storage and single-precision arithmetic, out of place) on the same data
+and batches. VkFFT compiles its kernels with NVRTC when the plan is made, before the timing.
+
+\paragraph{Batch sweep.}
+\texttt{fftBatchSweep} applies the same protocol, with three rounds, to every power-of-two batch from
+$2^{22}$ to $2^{28}$ points per call (16\,MB to 1\,GB of input).
 
 \paragraph{Interface and batch.}
 Our kernels are batched FFTs, as \cufft's batched mode: one call transforms a batch of independent
@@ -41,13 +56,17 @@ measured batches are 4096, 2048 and 1024 signals at $N = 16384$, 32768 and 65536
 Throughput is the bytes read plus the bytes written, $8N$ per signal, per second. \cufft is called
 through \texttt{cufftXtMakePlanMany} and \texttt{cufftXtExec} with \cfhalf input and output,
 forward, out of place, with the same batch as ours (4096, 2048 and 1024 signals at $N = 16384$, 32768
-and 65536: $2^{26}$ points, 512\,MB moved per call). The plan is made before the timing.
+and 65536: $2^{26}$ points, 512\,MB moved per call). The plan is made before the timing. Table~\ref{tab:cufft}
+and Fig.~\ref{fig:throughput} use batches of $2^{27}$ points, where \cufft is 1--2\,\% faster.
+A device-to-device copy of the same bytes (\texttt{cudaMemcpyAsync}) reaches 2983\,GB/s, the
+practical ceiling for a transform that reads and writes every byte once.
 
 \paragraph{Accuracy.}
 Inputs are complex numbers with real and imaginary parts uniform in $[-1,1)$, rounded to half; the
 reference is \cufft's double-precision transform (Z2Z) of the same inputs, and the error is the
 relative $L_2$ norm $\lVert X - X_{\text{ref}}\rVert_2 / \lVert X_{\text{ref}}\rVert_2$ per signal,
-of which we report the largest. For reference, rounding the exact result to half gives
+over 256 signals per size and implementation (\texttt{fftAccuracy}); we report the median and the
+largest. For reference, rounding the exact result to half gives
 $2.1\times10^{-4}$.
 
 \paragraph{Clock stamps.}

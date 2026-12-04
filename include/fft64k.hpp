@@ -12,8 +12,11 @@
  * through the 2 slots and accumulates the radix 4 in registers. The 4 items of a signal run at the
  * same time on 4 SMs: DRAM reads the signal once, L2 serves it 4 times. F_r goes to a scratch
  * buffer (64 KB, natural order). Pass 2 streams the scratch: 4 x 16 B in, 4 x 16 B out per thread.
- * The signals go in groups (`group` per pass pair): the scratch of a group (group x 256 KB) is
- * meant to stay in L2 between the passes, so DRAM sees only the input and the output.
+ * The signals go in groups (`group` per pass pair, scratch: group x 256 KB). Small groups keep the
+ * scratch in L2 between the passes but do not help, because pass 1 is not limited by DRAM: on the
+ * H100 one group of 1024 signals gives 1150 GB/s, groups of 128 or 256 about 1060 (the paper,
+ * "Keeping the scratch in L2"). The default, 1024, is the fast setting; a smaller group saves
+ * device memory (256 MB of scratch at 1024).
  */
 
 #pragma once
@@ -53,8 +56,9 @@ public:
         count
     };
 
-    /// group: signals per pass pair (scratch: group x 256 KB of device memory)
-    explicit fft64k_t(int group = 128);
+    /// group: signals per pass pair (> 0; scratch: group x 256 KB of device memory, 256 MB for the
+    /// default 1024). Throws error_t for group <= 0 or when the scratch cannot be allocated.
+    explicit fft64k_t(int group = 1024);
     ~fft64k_t();
     fft64k_t(const fft64k_t &) = delete;
     fft64k_t &operator=(const fft64k_t &) = delete;
@@ -62,7 +66,8 @@ public:
     /// True when the current device can run it (compute capability 9.0, sm_90a code in the build)
     static bool available(std::string &why);
 
-    /// out[b] = FFT(in[b]), b < batch (asynchronous); in, out: batch x N half2, 16 B aligned
+    /// out[b] = FFT(in[b]), b < batch (asynchronous); in, out: batch x N half2, 16 B aligned, not
+    /// overlapping (out of place). Throws error_t on a negative batch, misaligned or overlapping arrays.
     void forward(const half2 *in, half2 *out, int batch, cudaStream_t stream) const;
 
     int group() const { return m_group; }

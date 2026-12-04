@@ -1,7 +1,7 @@
 # Test Framework CMake Configuration
 # ==================================
 # Builds the test utilities library (when it has sources) and one executable per *.cpp / *.cu in
-# this folder,.
+# this folder.
 #
 # Everything shared with the library comes from the root CMakeLists.txt:
 #   - configuration macros (USE_NVTX, ...):              PUBLIC on `hfft`
@@ -61,6 +61,18 @@ foreach (FILE_NAME ${ALL_SOURCES})
     )
     hfft_apply_common_settings(${TARGET_NAME})
     target_link_libraries(${TARGET_NAME} test_utils)
+    if(HFFT_VKFFT AND TEST_NAME STREQUAL "unit_tests")
+        # VkFFT's CUDA backend: the header compiles its kernels at run time with NVRTC
+        target_include_directories(${TARGET_NAME} PRIVATE ${VKFFT_DIR}/vkFFT)
+        if(VKFFT_CUDA_ROOT)
+            set(vkfft_cuda_root ${VKFFT_CUDA_ROOT})
+        else()
+            get_filename_component(vkfft_cuda_root "${CUDAToolkit_BIN_DIR}" DIRECTORY)
+        endif()
+        target_compile_definitions(${TARGET_NAME} PRIVATE HFFT_VKFFT=1 VKFFT_BACKEND=1
+                                   CUDA_TOOLKIT_ROOT_DIR="${vkfft_cuda_root}")
+        target_link_libraries(${TARGET_NAME} CUDA::cuda_driver CUDA::nvrtc)
+    endif()
 
     if (NOT TEST_NAME IN_LIST NOT_A_TEST)
         add_test(

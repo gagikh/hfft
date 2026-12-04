@@ -28,6 +28,13 @@ blocks; a thread block cluster holds a 32768-point signal on two SMs; and the f3
 f32 twiddles makes our results about 3.6 times more accurate than \cufft half, where tcFFT matched
 it.
 
+\paragraph{General GPU FFT libraries.}
+VkFFT~\cite{tolmachev2023vkfft} generates FFT kernels at run time for Vulkan, CUDA, HIP, OpenCL and
+other backends and is often faster than vendor libraries. In half precision it stores data in half
+and computes in single precision on the CUDA cores, without tensor cores. We measured it on the same
+GPU and data (Section~\ref{sec:results}): it is faster than \cufft at 16384 points and slower at
+32768 and 65536, and more accurate than both \cufft and our kernels.
+
 \paragraph{FFTs inside larger kernels.}
 FlashFFTConv~\cite{fu2024flashfftconv} computes long convolutions for sequence models with a
 Monarch decomposition of the FFT into tensor-core matrix products, fused with the pointwise product

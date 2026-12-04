@@ -1,38 +1,84 @@
 \section{Results}
 \label{sec:results}
-Table~\ref{tab:results} and Fig.~\ref{fig:throughput} compare our kernels with \cufft. At 16384 points one thread block per
-signal reaches 2580--2620\,GB/s, 77--78\,\% of the DRAM peak and $1.9\times$ \cufft; this is about
-what \cufft reaches below 8192 points, where it runs one kernel, and what \cufft reaches at 16384
-points in single precision with twice the bytes. At 32768 points the thread block cluster of two reaches
-1660--1730\,GB/s, $1.4\times$ \cufft. At 65536 points the two passes reach 1150\,GB/s,
+Table~\ref{tab:results} compares our kernels with \cufft over all 35 rounds of the seven jobs. At
+16384 points one thread block per signal reaches 2637\,GB/s (2609--2660), $1.92\times$ \cufft, 79\,\%
+of the DRAM peak and 88\,\% of a device-to-device copy; this is about what \cufft reaches below 8192
+points, where it runs one kernel. At 32768 points the thread block cluster of two reaches 1740\,GB/s
+(1681--1765), $1.42\times$ \cufft. At 65536 points the two passes reach 1151\,GB/s (1127--1161),
 $1.16\times$ \cufft: pass 1 alone moves its 512\,MB (input plus scratch, batch 1024) in 0.285\,ms and
 pass 2 in 0.193\,ms, and the total, 0.468\,ms, is their sum.
 
-\begin{table}[t]
+\paragraph{Reproducibility.}
+The speedup of a round over the \cufft series just before it varies by at most 2\,\% at 16384
+points (1.90--1.94), 5\,\% at 32768 (1.38--1.44) and 3\,\% at 65536 (1.14--1.17). \cufft's own
+throughput varies by under 1\,\% across rounds, jobs and nodes. Ours varies more at 32768 points:
+the rounds fall into two groups, near 1690 and near 1750\,GB/s, within jobs as well as between them
+and on the same nodes; we have not found the cause.
+
+\begin{table*}[t]
 \centering\small
-\caption{Our kernels against \cufft (\cfhalf) on the H100: throughput (input plus output bytes per
-second; both timed in the same job with the same batch) and the largest relative $L_2$ error
-against \cufft's double-precision transform (\cufft's error from Table~\ref{tab:cufft}). Ratio:
-ours over \cufft. Earlier runs of the same kernels gave up to 2620 (16K) and 1730\,GB/s (32K).}
+\caption{Our kernels against \cufft (\cfhalf) on the H100, batches of 4096, 2048 and 1024 signals
+($2^{26}$ points): throughput (input plus output bytes per second), median and range over 35
+alternating rounds (seven jobs, four nodes), the median per-round speedup, and the largest relative
+$L_2$ error over 256 signals against \cufft's double-precision transform.}
 \label{tab:results}
 \input{generated/results.tex}
-\end{table}
+\end{table*}
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/throughput.pdf}
-\caption{Throughput against the signal length: \cufft in half and in single precision (one run,
-batches of $2^{27}$ points) and our kernels. Single precision moves twice the bytes per point.}
+\caption{Throughput against the signal length: \cufft in half and in single precision and our
+kernels, all at batches of $2^{27}$ points (one run each; ours: median of three rounds of the batch
+sweep). Single precision moves twice the bytes per point.}
 \label{fig:throughput}
 \end{figure}
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/sweep.pdf}
+\caption{Throughput against the batch size (points per call, $2^{22}$ to $2^{28}$): ours and \cufft,
+median and range over three rounds of \texttt{fftBatchSweep} (one job). Dotted: a device-to-device
+copy of the same bytes.}
+\label{fig:sweep}
+\end{figure*}
+
+\paragraph{Batch size.}
+Fig.~\ref{fig:sweep} shows both libraries from 16\,MB to 1\,GB of input per call. Ours is faster at
+every batch: $1.6$--$2.0\times$ at 16384 points, $1.2$--$1.5\times$ at 32768 and $1.1$--$1.2\times$
+at 65536. Both gain with the batch, ours more, since our persistent kernels have a fixed cost per
+call of about 20\,\textmu s at 16384 points (presumably the first loads and the last stores of each
+SM, which nothing overlaps). At 16384 signals of 16384 points our kernel reaches 2774\,GB/s, 93\,\% of the copy.
+
+\paragraph{VkFFT.}
+Table~\ref{tab:vkfft} adds VkFFT, measured in the same alternation. In half precision it is faster
+than \cufft at 16384 points (1887\,GB/s) and slower at 32768 and 65536 (941 and 938\,GB/s); ours is
+$1.39$, $1.81$ and $1.24\times$ as fast. VkFFT keeps its intermediates in single precision and
+rounds to half only once, at the output, so its error, $2.1$--$3.0\times10^{-4}$, is close to the
+$2.1\times10^{-4}$ of the exact result rounded to half and below ours.
+
+\begin{table}[t]
+\centering\small
+\caption{VkFFT (CUDA backend, half storage and single-precision arithmetic) against ours and \cufft:
+median throughput over the five rounds of job \texttt{vkfftCompare} (same batches as
+Table~\ref{tab:results}) and the largest relative $L_2$ error over 256 signals.}
+\label{tab:vkfft}
+\input{generated/vkfft.tex}
+\end{table}
+
 \paragraph{Accuracy.}
-Our error is $4.5$--$5.0\times10^{-4}$, $3.6\times$ smaller than \cufft's and $2.2$--$2.4$ times
-the $2.1\times10^{-4}$ of the exact result rounded to half. The DFT16 products accumulate in f32 and
-the twiddles are applied in f32 before the rounding, so each signal is rounded to half once per
-stage: four times at 16384 and 32768 points and five times at 65536 (the radix-4 or radix-8 front,
-three radix-16 stages, and pass 2).
-% TODO(data): the error of the planning model at each stage (py/radix16_model.py) for comparison.
+Over 256 signals per size our error is $4.6$--$5.1\times10^{-4}$ (medians $4.6$, $4.5$ and
+$5.0\times10^{-4}$), $3.6\times$ smaller than \cufft's ($1.7$--$1.8\times10^{-3}$) and $2.2$--$2.4$
+times the $2.1\times10^{-4}$ of the exact result rounded to half; the spread between signals is
+under 2\,\%. The DFT16 products accumulate in f32 and the twiddles are applied in f32, but each
+stage writes its output to shared memory in half, so each signal is rounded once per stage: four
+times at 16384 and 32768 points and five times at 65536 (the radix-4 or radix-8 front, three
+radix-16 stages, and pass 2). The numpy model of the same arithmetic
+(\texttt{py/radix16\_model.py}) gives $3.0\times10^{-4}$ after two rounded radix-16 stages
+($N=256$) and $4.0\times10^{-4}$ after three ($N=4096$); the kernels' fourth and fifth roundings
+continue that growth. Storing the work buffer in single precision would make our error close to
+VkFFT's, but it doubles the shared memory per signal, which the 16384-point design cannot spare, and
+\wgmma would then need TF32 operands at half the rate.
 
 \paragraph{Keeping the scratch in L2.}
 The 65536-point scratch ($256$\,KB per signal) can stay in the 50\,MiB L2 between the passes if the

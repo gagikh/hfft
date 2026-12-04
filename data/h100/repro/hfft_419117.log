@@ -1,0 +1,132 @@
+node: gpu04
+NVIDIA H100 80GB HBM3, 590.48.01, 81559 MiB
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.6) 2.39
+--- ./test_unit_tests_ph1 fft16kPhases fft32kPhases fft64kPhases fftCompare
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13010
+PASS   : UnitTests::initTestCase()
+cycles per unit (SM clock, 3832 units; median, mean, share of the mean unit):
+  wait for the load          118    178.1   1.69 %
+  radix 4                   2835     2825   26.9 %
+  radix 4: sync              148    206.7   1.97 %
+  stage 0: wgmma            1106     1111   10.6 %
+  stage 0: sync                7        7 0.0666 %
+  stage 0: write            1265     1252   11.9 %
+  stage 0: sync               86    107.7   1.03 %
+  stage 1: wgmma             859    861.8    8.2 %
+  stage 1: sync                7        7 0.0666 %
+  stage 1: write            1979     1970   18.7 %
+  stage 1: sync               95    96.64   0.92 %
+  stage 2: wgmma             866    869.8   8.28 %
+  stage 2: sync               20       20   0.19 %
+  stage 2: write             593      630      6 %
+  stage 2: sync               92    75.45  0.718 %
+  store, next signal         290    290.4   2.76 %
+  unit                  1.044e+041.051e+04
+PASS   : UnitTests::fft16kPhases()
+CTA 0 of the clusters:
+cycles per unit (SM clock, 1916 units; median, mean, share of the mean unit):
+  wait for the load           88    94.35   0.56 %
+  front: local              2672     2686   15.9 %
+  front: wait B              583      573    3.4 %
+  front: remote, sync        198    296.5   1.76 %
+  wait A (CTA 1)            2448     2455   14.6 %
+  stage 0: wgmma             889      851   5.05 %
+  stage 0: sync               81    82.74  0.491 %
+  stage 0: write            1226     1284   7.62 %
+  stage 0: sync              111    118.3  0.702 %
+  stage 1: wgmma             834    835.4   4.96 %
+  stage 1: sync                7    7.003 0.0416 %
+  stage 1: write            2066     2072   12.3 %
+  stage 1: sync               70    74.26  0.441 %
+  stage 2: wgmma             839    847.1   5.03 %
+  stage 2: sync               20    20.16   0.12 %
+  stage 2: write            3132     3120   18.5 %
+  stage 2: sync              170    173.3   1.03 %
+  next signal               1251     1261   7.48 %
+  unit                  1.678e+041.685e+04
+CTA 1 of the clusters:
+cycles per unit (SM clock, 1916 units; median, mean, share of the mean unit):
+  wait for the load           92    92.03  0.547 %
+  front: local              2895     2876   17.1 %
+  front: wait B              554      544   3.23 %
+  front: remote, sync        923    941.6    5.6 %
+  wait A (CTA 1)            2272     2313   13.7 %
+  stage 0: wgmma             576    576.9   3.43 %
+  stage 0: sync               81    80.89  0.481 %
+  stage 0: write            1198     1205   7.16 %
+  stage 0: sync              121    118.6  0.705 %
+  stage 1: wgmma             835    835.6   4.97 %
+  stage 1: sync                7    7.007 0.0417 %
+  stage 1: write            2037     2034   12.1 %
+  stage 1: sync               89    90.47  0.538 %
+  stage 2: wgmma             841    845.5   5.03 %
+  stage 2: sync               20    20.18   0.12 %
+  stage 2: write            3112     3103   18.4 %
+  stage 2: sync              142    143.6  0.854 %
+  next signal                950    995.6   5.92 %
+  unit                  1.676e+041.682e+04
+PASS   : UnitTests::fft32kPhases()
+cycles per unit (SM clock, 760 units; median, mean, share of the mean unit):
+  front: 4 quarters         7170     7368     46 %
+  front: write              1403     1398   8.72 %
+  front: sync                119    113.2  0.706 %
+  stage 0: wgmma            1023     1022   6.37 %
+  stage 0: sync                7        7 0.0437 %
+  stage 0: write            1206     1212   7.56 %
+  stage 0: sync              145    145.5  0.907 %
+  stage 1: wgmma             841      843   5.26 %
+  stage 1: sync                7        7 0.0437 %
+  stage 1: write            2007     2004   12.5 %
+  stage 1: sync               95    96.13    0.6 %
+  stage 2: wgmma             847    851.1   5.31 %
+  stage 2: sync               20    20.04  0.125 %
+  stage 2: write             613    628.8   3.92 %
+  stage 2: sync              231    204.9   1.28 %
+  next item                  113    112.6  0.702 %
+  unit                  1.584e+041.603e+04
+PASS   : UnitTests::fft64kPhases()
+row,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+row,16384,4096,0,cufft,0.3899,1376.9,1980.0,1980.0
+row,16384,4096,0,ours,0.2038,2634.4,1980.0,1965.0
+row,16384,4096,1,cufft,0.3914,1371.5,1980.0,1967.2
+row,16384,4096,1,ours,0.2052,2616.9,1980.0,1955.9
+row,16384,4096,2,cufft,0.3908,1373.9,1974.3,1974.6
+row,16384,4096,2,ours,0.2055,2612.1,1975.0,1956.3
+row,16384,4096,3,cufft,0.3909,1373.3,1980.0,1976.3
+row,16384,4096,3,ours,0.2042,2628.8,1974.3,1965.0
+row,16384,4096,4,cufft,0.3909,1373.3,1980.0,1968.4
+row,16384,4096,4,ours,0.2042,2628.6,1974.9,1965.0
+row,32768,2048,0,cufft,0.4394,1221.9,1980.0,1970.6
+row,32768,2048,0,ours,0.3168,1694.6,1995.0,1979.9
+row,32768,2048,1,cufft,0.4388,1223.5,1980.0,1980.0
+row,32768,2048,1,ours,0.3073,1747.1,1980.0,2094.0
+row,32768,2048,2,cufft,0.4396,1221.3,1975.4,1976.9
+row,32768,2048,2,ours,0.3194,1680.7,1975.1,1980.0
+row,32768,2048,3,cufft,0.4390,1223.0,1980.0,1980.0
+row,32768,2048,3,ours,0.3057,1755.9,1980.0,2093.9
+row,32768,2048,4,cufft,0.4393,1222.2,1980.0,1980.0
+row,32768,2048,4,ours,0.3186,1685.0,1980.0,1979.9
+row,65536,1024,0,cufft,0.5410,992.3,1974.9,1972.5
+row,65536,1024,0,ours,0.4652,1153.9,1980.0,1972.6
+row,65536,1024,1,cufft,0.5411,992.2,1975.7,1976.1
+row,65536,1024,1,ours,0.4758,1128.3,1974.6,1979.9
+row,65536,1024,2,cufft,0.5415,991.4,1980.0,1976.2
+row,65536,1024,2,ours,0.4670,1149.7,1974.7,2093.5
+row,65536,1024,3,cufft,0.5407,992.9,1974.4,1976.6
+row,65536,1024,3,ours,0.4742,1132.3,1975.5,1979.9
+row,65536,1024,4,cufft,0.5410,992.3,1995.0,1995.0
+row,65536,1024,4,ours,0.4763,1127.1,1995.0,1973.0
+PASS   : UnitTests::fftCompare()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 99927ms
+********* Finished testing of UnitTests *********
+--- exit code 0

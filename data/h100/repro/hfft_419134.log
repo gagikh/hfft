@@ -1,0 +1,8 @@
+node: gpu07
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.3) 2.39
+--- ./hfft_example_v2
+fft16k: batch 4096, 0.206608 ms, 2598.5 GB/s, largest relative L2 error of 3 signals 0.000461507  ok
+fft32k: batch 2048, 0.319216 ms, 1681.84 GB/s, largest relative L2 error of 3 signals 0.000457973  ok
+fft64k: batch 1024, 0.478624 ms, 1121.7 GB/s, largest relative L2 error of 3 signals 0.000503576  ok
+--- exit code 0

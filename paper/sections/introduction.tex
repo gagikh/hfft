@@ -4,7 +4,7 @@ $5N\log_2 N$ flops per signal; for every size the H100 can compute it far faster
 it, so the transform is memory bound and a good implementation runs at a large fraction of DRAM
 bandwidth. \cufft does so up to 8192 points: in half precision (\cfhalf) it moves
 2729--3002\,GB/s for $N=256$ to 8192 on our H100, against a 3352\,GB/s peak
-(Table~\ref{tab:cufft}). From 16384 points on it falls to 1404\,GB/s and below, runs two or three
+(Table~\ref{tab:cufft}, batches of $2^{27}$ points). From 16384 points on it falls to 1404\,GB/s and below, runs two or three
 kernels and a 512\,MB work buffer; in single precision, with twice the bytes per point, it still
 runs one kernel at 16384 points and moves 2719\,GB/s. The half-precision path is the weak spot,
 and the reason is plain: a signal no longer fits the on-chip memory one thread block can use, and
@@ -20,8 +20,10 @@ tensor cores --- is not what limits either. Our contributions:
   applied to the f32 accumulators, and shared-memory layouts between the stages that are free of
   bank conflicts for every access (Section~\ref{sec:design});
 \item three kernels: 16384 points in one persistent thread block, 32768 in a thread block cluster of two, and
-  65536 in two passes (Section~\ref{sec:kernels}); they are $1.9$, $1.4$ and $1.16$ times as fast as
-  \cufft in half precision and about $3.6$ times as accurate (Section~\ref{sec:results});
+  65536 in two passes (Section~\ref{sec:kernels}); they are $1.92$, $1.42$ and $1.16$ times as fast as
+  \cufft in half precision, 1.2--1.8 times as fast as VkFFT, and about $3.6$ times as accurate as
+  \cufft, measured with a protocol that controls for the unlocked GPU clock over seven jobs on four
+  nodes (Sections~\ref{sec:method} and~\ref{sec:results});
 \item measured negative results and H100 probes (Section~\ref{sec:negative}): the cluster network
   carries about 19\Bpc per SM, a TMA store of 16\,B rows runs at a quarter of the contiguous rate,
   and for the 65536-point front neither TMA multicast nor an exchange in a cluster beats reading the

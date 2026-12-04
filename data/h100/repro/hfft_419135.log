@@ -1,0 +1,59 @@
+node: gpu07
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.3) 2.39
+--- ./test_unit_tests_v2 forwardArgs fft16kForward fft32kForward fft64kForward vkfftCompare
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+PASS   : UnitTests::forwardArgs()
+signal 0: relative error against cuFFT Z2Z 0.000458
+signal 1: relative error against cuFFT Z2Z 0.000456
+signal 2: relative error against cuFFT Z2Z 0.000459
+signal 3: relative error against cuFFT Z2Z 0.000459
+signal 4: relative error against cuFFT Z2Z 0.000453
+signal 5: relative error against cuFFT Z2Z 0.000456
+batch 4096 x 16384: fft16k 0.21 ms (2.56e+03 GB/s), cuFFT c16f 0.393 ms (1.37e+03 GB/s)
+PASS   : UnitTests::fft16kForward()
+signal 0: relative error against cuFFT Z2Z 0.000454
+signal 1: relative error against cuFFT Z2Z 0.000454
+signal 2: relative error against cuFFT Z2Z 0.000456
+signal 3: relative error against cuFFT Z2Z 0.000456
+signal 4: relative error against cuFFT Z2Z 0.000454
+batch 2048 x 32768 (66 clusters of 2): fft32k 0.321 ms (1.67e+03 GB/s), cuFFT c16f 0.44 ms (1.22e+03 GB/s)
+PASS   : UnitTests::fft32kForward()
+signal 0: relative error against cuFFT Z2Z 0.000501
+signal 1: relative error against cuFFT Z2Z 0.000502
+signal 2: relative error against cuFFT Z2Z 0.000503
+batch 1024 x 65536: cuFFT c16f 0.541 ms (992 GB/s)
+  fft64k, groups of   16 (scratch 4 MB): 1.05 ms (509 GB/s)
+  fft64k, groups of   32 (scratch 8 MB): 0.662 ms (810 GB/s)
+  fft64k, groups of   64 (scratch 16 MB): 0.543 ms (989 GB/s)
+  fft64k, groups of  128 (scratch 32 MB): 0.507 ms (1.06e+03 GB/s)
+  fft64k, groups of  256 (scratch 64 MB): 0.506 ms (1.06e+03 GB/s)
+  fft64k, groups of 1024 (scratch 256 MB): 0.467 ms (1.15e+03 GB/s)
+  pass 1 alone 0.285 ms (1.88e+03 GB/s), pass 2 alone 0.192 ms (2.79e+03 GB/s)
+PASS   : UnitTests::fft64kForward()
+vk,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+nvrtcCompileProgram error: NVRTC_ERROR_COMPILATION
+VkFFT.cu(1): catastrophic error: cannot open source file "/include/cuda_fp16.h"
+  #include </include/cuda_fp16.h>
+                                 ^
+
+1 catastrophic error detected in the compilation of "VkFFT.cu".
+[... VkFFT kernel source dumped by the failed NVRTC compile, removed ...]
+FAIL!  : UnitTests::vkfftCompare() Caught unhandled exception
+   Loc: [/home/conda/feedstock_root/build_artifacts/qt-main_1756063852334/work/qtbase/src/testlib/qtestcase.cpp(1966)]
+Totals: 5 passed, 1 failed, 0 skipped, 0 blacklisted, 4573ms
+********* Finished testing of UnitTests *********
+terminate called after throwing an instance of 'HFFT::error_t'
+  what():  initializeVkFFT failed: VkFFTResult 4031 (vkfft_plan_t at <source>/tst/unit_tests.cpp:1142)
+/var/spool/slurmd/job419135/slurm_script: line 28: 369618 Aborted                 (core dumped) ./"$@"
+--- exit code 134

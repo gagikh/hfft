@@ -1,10 +1,13 @@
 \section{Discussion and limitations}
 \label{sec:discussion}
 \paragraph{Where the time goes.}
-At 16384 points the kernel is 22\,\% below the DRAM peak and its time is spent on chip: the
-\wgmma of the three stages take about 2700 of the 10\,520 cycles per signal and the writes of the
-layouts between them most of the rest. More throughput would come from fewer or cheaper layout
-writes (e.g.\ two radix-64 stages instead of three radix-16 ones), not from the memory system. At
+At 16384 points the on-chip work of a signal takes 10\,450 cycles by the clock stamps, of which the
+\wgmma of the three stages take 2831 and the layout writes between them 3836; that alone would allow
+more than a device-to-device copy reaches. With large batches the kernel reaches 2770\,GB/s, 93\,\%
+of that copy, so at 16384 points it is close to memory bound; at the batch of Table~\ref{tab:results}
+it reaches 88\,\% of the copy, the rest being a fixed cost per call (about 20\,\textmu s) and the
+time the stamps do not see (Section~\ref{sec:kernels}). Cheaper stages (e.g.\ two radix-64 stages
+instead of three radix-16 ones) would help small batches more than large ones. At
 32768 and 65536 points the limit is how data reach an SM: 19\Bpc from a peer in the cluster, about
 35\Bpc from L2. Both kernels move more bytes into each SM than the signal has --- the 32768-point
 kernel 64\,KB through the cluster network per signal and thread block, the 65536-point pass 1 four
@@ -15,8 +18,11 @@ times its share from L2.
 \item \emph{Sizes.} We cover 16384, 32768 and 65536 points. Below 16384 \cufft is already within
   10--19\,\% of the DRAM peak; above 65536 the same two-pass scheme applies with the 32768- or
   65536-point kernels as pass 1, untested.
-\item \emph{Transforms.} Forward, complex to complex, contiguous signals; no inverse, no real
-  transforms, no strides, power-of-two sizes only.
+\item \emph{Transforms.} Forward, complex to complex, contiguous signals; no inverse (it is a
+  conjugation of input and output away, not implemented), no real transforms, no strides,
+  power-of-two sizes only.
+\item \emph{Hardware.} One GPU model, the H100 SXM; the kernels use \texttt{sm\_90a} features and
+  do not run on other architectures, and we did not measure other Hopper parts (H100 PCIe, H200).
 \item \emph{Batch.} The kernels are persistent and assume a batch that fills the GPU; a single
   signal uses one SM (16384 points) or one thread block cluster.
 \item \emph{Precision.} Inputs and outputs are half; the intermediate results between the stages

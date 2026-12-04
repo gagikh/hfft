@@ -28,6 +28,7 @@ path & contents \\
   comparison (Chapter~\ref{ch:testing}). \\
 \file{tst/benchmark.cpp} & the \cufft baseline for all sizes $2^8$--$2^{20}$. \\
 \file{tst/test\_utils.*}, \file{tst/results.*} & timing (\code{time\_calls}), statistics, CSV output. \\
+\file{examples/hfft\_example.cpp} & stand-alone use of the library: three sizes, checked against \cufft. \\
 \file{py/*.py} & the planning models (Chapter~\ref{ch:models}) and their JSON outputs. \\
 \file{viz/} & an interactive HTML explorer of the 4096/16384-point dataflow. \\
 \file{sh/remote\_run.sh}, \file{sh/cluster/} & build on sevan, run on the YSU cluster
@@ -39,9 +40,10 @@ path & contents \\
 \end{longtable}
 
 \section{Dependencies}
-CUDA 13 (the toolkit: \code{nvcc}, cuFFT, the runtime; the kernels need \code{sm\_90a}), OpenCV
-\code{core} (only for \code{cv::Exception}), Qt\,5 (\code{QtTest}, for the
-tests), CMake. The cluster nodes have no build tools of their own; the binaries are built on sevan
+The library needs only the CUDA runtime (CUDA 12.8 or later; the kernels need \code{sm\_90a}) and
+CMake; errors are \code{HFFT::error\_t}, a \code{std::runtime\_error}. The example adds cuFFT, the
+tests add cuFFT, NVML and Qt\,5 (\code{QtTest}), and the optional VkFFT comparison adds VkFFT
+(fetched at a fixed commit), the CUDA driver API and NVRTC. The cluster nodes have no build tools of their own; the binaries are built on sevan
 and copied, and the job script points \code{LD\_LIBRARY\_PATH} at the shared conda environments
 for cuFFT and Qt.
 
@@ -66,6 +68,9 @@ New kernel files follow the \file{*\_wgmma.cu} naming and land in \code{hfft\_wg
   (for experiments; slower, and the register check is skipped). \\
 \code{PRODUCTION\_CODE} & no debug symbols; forces the benchmarked configuration. \\
 \code{USE\_NVTX} & NVTX ranges for Nsight. \\
+\code{HFFT\_BUILD\_TESTS} & ON (default): \file{tst/} (needs Qt\,5); OFF builds only the library and the example. \\
+\code{HFFT\_BUILD\_EXAMPLES} & ON (default): \file{examples/hfft\_example}. \\
+\code{HFFT\_VKFFT} & OFF (default); ON adds \code{vkfftCompare} to \code{test\_unit\_tests}; \code{VKFFT\_DIR}, \code{VKFFT\_CUDA\_ROOT} as in the README. \\
 \end{tabular}
 
 \section{Device code that compiles everywhere}
@@ -85,8 +90,11 @@ std::string why;
 if (!HFFT::fft16k_t::available(why)) { /* not an H100 / no sm_90a code: why says which */ }
 HFFT::fft16k_t::forward(in16k, out16k, batch, stream);   // asynchronous
 HFFT::fft32k_t::forward(in32k, out32k, batch, stream);
-const HFFT::fft64k_t plan(1024);                          // owns 1024 x 256 KB of scratch
+const HFFT::fft64k_t plan;                                // default group: 1024 x 256 KB of scratch
 plan.forward(in64k, out64k, batch, stream);
 \end{lstlisting}
 All calls are asynchronous on \code{stream}; the first call of each size sets the kernel's shared
-memory limit and checks its register count (once per process).
+memory limit and checks its register count (once per device). \code{forward()} checks its
+arguments and throws \code{HFFT::error\_t} on a negative batch, arrays that are not 16\,B aligned, or
+overlapping input and output (the transforms are out of place). \file{examples/hfft\_example.cpp}
+is the same as a complete program that also checks the results against \cufft.

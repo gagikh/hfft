@@ -24,3 +24,4 @@ lib/
 docs/html/
 data/h100/*
 !data/h100/phases_407323.txt
+!data/h100/repro/

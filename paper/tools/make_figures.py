@@ -13,8 +13,11 @@ measured timelines, the 32K cluster, the 64K passes, and the throughput against 
 (e) cluster32k.pdf      the 32K cluster: who computes what, the exchanges, barriers A and B, and the
                         measured phases of both thread blocks
 (f) pass64k.pdf         the 64K passes: the strided front of pass 1 and the combine of pass 2
-(g) throughput.pdf      GB/s against N: cuFFT c16f and c32f (data/cufft_baseline_h100.csv), ours
-Reads only: the phase log and the cuFFT CSV; the layouts follow the comments of the kernels.
+(g) throughput.pdf      GB/s against N: cuFFT c16f and c32f (data/cufft_baseline_h100.csv), ours at the
+                        same batches of 2^27 points (fftBatchSweep, data/h100/repro/summary.csv)
+(h) sweep.pdf           GB/s against the batch for each N: ours and cuFFT, median and range over rounds
+Reads only: the phase log, the cuFFT CSV and data/h100/repro/summary.csv (paper/tools/repro_stats.py
+writes it); the layouts follow the comments of the kernels.
 """
 from __future__ import annotations
 
@@ -41,9 +44,24 @@ C_FRONT = "#59a14f"
 plt.rcParams.update({"font.size": 7, "font.family": "serif", "axes.linewidth": 0.5, "mathtext.fontset": "cm",
                      "pdf.fonttype": 42, "savefig.bbox": "tight", "savefig.pad_inches": 0.02})
 
-# ours, job 407298 (commit c58c148), batch 4096 / 2048 / 1024; TODO(data): from the fftCompare CSV
-OURS = {16384: 2580.0, 32768: 1660.0, 65536: 1150.0}
 DRAM_PEAK = 3352.0
+COPY_GBPS = 2983.0  # device-to-device copy of 2^27 points (data/cufft_baseline_h100.csv, copy_gbps)
+REPRO = os.path.join(ROOT, "data", "h100", "repro", "summary.csv")
+
+
+def read_sweep():
+    """{(N, impl): {batch: [GB/s of each round]}} from the fftBatchSweep series"""
+    out = {}
+    with open(REPRO) as f:
+        for r in csv.DictReader(f):
+            if "sweep" == r["kind"]:
+                out.setdefault((int(r["N"]), r["impl"]), {}).setdefault(int(r["batch"]), []).append(float(r["gbps"]))
+    return out
+
+
+def median(xs):
+    xs = sorted(xs)
+    return 0.5 * (xs[(len(xs) - 1) // 2] + xs[len(xs) // 2])
 
 
 def save(fig, name):
@@ -449,11 +467,15 @@ def fig_throughput():
         pts = sorted((int(r["N"]), float(r["gbps"])) for r in rows if kind == r["type"])
         ax.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=2.5, lw=0.9, color=col,
                 label=label.replace("\\texttt{", "").replace("}", "").replace("\\_", "_"))
-    ax.plot(list(OURS), list(OURS.values()), marker="s", ms=4, lw=1.2, color=C_WAIT, label="ours, half")
-    for n, g in OURS.items():
+    sweep = read_sweep()
+    ours = {n: median(sweep[(n, "ours")][(1 << 27) // n]) for n in (16384, 32768, 65536)}
+    ax.plot(list(ours), list(ours.values()), marker="s", ms=4, lw=1.2, color=C_WAIT, label="ours, half")
+    for n, g in ours.items():
         ax.annotate(f"{g:.0f}", (n, g), textcoords="offset points", xytext=(4, 4), fontsize=5.5, color=C_WAIT)
     ax.axhline(DRAM_PEAK, color="black", lw=0.5, ls="--")
     ax.text(300, DRAM_PEAK + 40, "DRAM peak 3352 GB/s", fontsize=5.5)
+    ax.axhline(COPY_GBPS, color="black", lw=0.5, ls=":")
+    ax.text(2 ** 16, COPY_GBPS + 50, "device copy 2983 GB/s", fontsize=5.5)
     ax.set_xscale("log", base=2)
     ax.set_xticks([2 ** k for k in range(8, 21, 2)])
     ax.set_xticklabels([f"{2 ** k}" if k < 14 else f"{2 ** (k - 10)}K" for k in range(8, 21, 2)])
@@ -464,6 +486,38 @@ def fig_throughput():
     ax.tick_params(labelsize=6)
     ax.grid(lw=0.3, alpha=0.5)
     save(fig, "throughput.pdf")
+
+
+def fig_sweep():
+    """GB/s against the batch (points per call) for each N: ours and cuFFT, median and range over rounds"""
+    sweep = read_sweep()
+    sizes = (16384, 32768, 65536)
+    fig, axes = plt.subplots(1, 3, figsize=(7.0, 2.1), sharey=True)
+    for ax, n in zip(axes, sizes):
+        for impl, col, label in (("ours", C_WAIT, "ours"), ("cufft", "#7f7f7f", "cuFFT, half")):
+            pts = sorted(sweep[(n, impl)].items())
+            x = [b * n for b, _ in pts]
+            m = [median(v) for _, v in pts]
+            lo = [m_ - min(v) for m_, (_, v) in zip(m, pts)]
+            hi = [max(v) - m_ for m_, (_, v) in zip(m, pts)]
+            ax.errorbar(x, m, yerr=[lo, hi], marker="s" if "ours" == impl else "o", ms=3, lw=1.0, capsize=1.5,
+                        elinewidth=0.6, color=col, label=label)
+        ax.axhline(COPY_GBPS, color="black", lw=0.5, ls=":")
+        ax.set_xscale("log", base=2)
+        ticks = [1 << k for k in range(22, 29, 2)]
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([f"{t >> 20}M" for t in ticks])
+        ax.set_title(f"$N = {n // 1024}$K", fontsize=7, loc="left")
+        ax.set_xlabel("points per call", fontsize=7)
+        ax.tick_params(labelsize=7)
+        ax.grid(lw=0.3, alpha=0.5)
+        ax.margins(x=0.06)
+    axes[0].set_ylabel("GB/s (in + out)", fontsize=7)
+    axes[0].set_ylim(0, 3200)
+    axes[0].text(1 << 22, COPY_GBPS + 40, "device copy", fontsize=7)
+    axes[0].legend(fontsize=7, frameon=False, loc="lower right")
+    fig.subplots_adjust(wspace=0.08)
+    save(fig, "sweep.pdf")
 
 
 def fig_stages():
@@ -585,6 +639,8 @@ def main():
     fig_cluster32k(tables, src)
     fig_pass64k()
     fig_throughput()
+    if os.path.exists(REPRO):
+        fig_sweep()
 
 
 if __name__ == "__main__":

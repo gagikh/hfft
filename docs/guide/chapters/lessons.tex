@@ -42,8 +42,8 @@
 The code follows one style: \code{auto} wherever the type is clear; constants on the left of
 comparisons (\code{if (cudaSuccess != err)}); bit operations for power-of-two index arithmetic
 (\code{tid >> 7}, \code{tid \& 127}); comments that say \emph{why}, including for every recurrence and
-every barrier; host errors through \code{CUDA\_CHECK} (a \code{cv::Exception} with the call, file and
-line).
+every barrier; host errors through \code{CUDA\_CHECK} and \code{HFFT\_ERROR} (an \code{HFFT::error\_t} with the
+call, file and line).
 
 \section{Adding a size or a kernel: a checklist}
 \begin{enumerate}

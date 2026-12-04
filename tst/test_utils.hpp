@@ -23,8 +23,8 @@
 #include <string>
 #include <vector>
 
-/// Throws (cv::Exception) when the cuFFT call @p expr does not return CUFFT_SUCCESS
-#define CUFFT_CHECK(expr) HFFT::cufft_check((expr), #expr, __FILE__, __LINE__, CV_Func)
+/// Throws (HFFT::error_t) when the cuFFT call @p expr does not return CUFFT_SUCCESS
+#define CUFFT_CHECK(expr) HFFT::cufft_check((expr), #expr, __FILE__, __LINE__, __func__)
 
 namespace HFFT {
 

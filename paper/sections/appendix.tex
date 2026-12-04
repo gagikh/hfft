@@ -16,8 +16,8 @@ uses the upper half (rows 0--15) as its $16\times32$ $B$, instruction~2 the lowe
 \end{align*}
 i.e.\ $X_c = \sum_k z_k\,e^{-i\theta_{kc}}$. An entry depends only on $m = kc \bmod 16$
 (Table~\ref{tab:ghat}); it takes the values $0$, $\pm1$, $\pm\cos(3\pi/8)$, $\pm\cos(\pi/4)$ and
-$\pm\cos(\pi/8)$, stored in half as $0.382568$, $0.707031$ and $0.923828$, with a relative
-rounding error of at most $1.4\times10^{-4}$.
+$\pm\cos(\pi/8)$, stored in half as $0.382568$, $0.707031$ and $0.923828$, with relative
+rounding errors of $3.0\times10^{-4}$, $1.1\times10^{-4}$ and $5.6\times10^{-5}$.
 
 \begin{table}[h]
 \centering\small
@@ -37,6 +37,6 @@ $-\sin\theta$ & 0 & .383 & .707 & .924 & 1 & .924 & .707 & .383 \\
 \end{tabular}
 \end{table}
 
-$\hat G$ takes $32\times32\times2 = 2$\,KB of shared memory, stored $K$-major with the 128\,B
-swizzle, the layout \wgmma expects for a $B$ operand; instruction $u\in\{0,1\}$ of a tile addresses its
+$\hat G$ holds $32\times32\times2 = 2$\,KB of data, stored $K$-major with the 128\,B
+swizzle in a 4\,KB region (each 64\,B row of a column padded to the 128\,B swizzle row), the layout \wgmma expects for a $B$ operand; instruction $u\in\{0,1\}$ of a tile addresses its
 half through a descriptor at byte offset $32u$ from the start of $\hat G$.

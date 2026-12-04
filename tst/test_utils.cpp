@@ -21,8 +21,7 @@ namespace HFFT {
 void cufft_check(cufftResult err, const char *expr, const char *file, int line, const char *func)
 {
     if (CUFFT_SUCCESS != err) {
-        cv::error(cv::Error::GpuApiCallError, std::string(expr) + " failed: cufftResult " + std::to_string(int(err)),
-                  func, file, line);
+        raise_error(std::string(expr) + " failed: cufftResult " + std::to_string(int(err)), file, line, func);
     }
 }
 
@@ -148,7 +147,7 @@ const QCommandLineOption &options_t::find(const char *name) const
             return option;
         }
     }
-    CV_Error(cv::Error::StsBadArg, std::string("unknown option ") + name);
+    HFFT_ERROR(std::string("unknown option ") + name);
 }
 
 int options_t::get_int(const char *name) const
@@ -157,7 +156,7 @@ int options_t::get_int(const char *name) const
     const auto text = m_parser.value(find(name));
     const auto value = text.toInt(&ok);
     if (!ok) {
-        CV_Error(cv::Error::StsBadArg, "--" + std::string(name) + "=" + text.toStdString() + ": not an integer");
+        HFFT_ERROR("--" + std::string(name) + "=" + text.toStdString() + ": not an integer");
     }
     return value;
 }
@@ -168,7 +167,7 @@ long long options_t::get_long(const char *name) const
     const auto text = m_parser.value(find(name));
     const auto value = text.toLongLong(&ok);
     if (!ok) {
-        CV_Error(cv::Error::StsBadArg, "--" + std::string(name) + "=" + text.toStdString() + ": not an integer");
+        HFFT_ERROR("--" + std::string(name) + "=" + text.toStdString() + ": not an integer");
     }
     return value;
 }

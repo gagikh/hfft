@@ -11,7 +11,7 @@
 \begin{lstlisting}
 class fft64k_t {
 public:
-    explicit fft64k_t(int group = 128);   // allocates group x 256 KB of scratch
+    explicit fft64k_t(int group = 1024);  // allocates group x 256 KB of scratch
     void forward(const half2 *in, half2 *out, int batch, cudaStream_t stream) const;
     static void pass1(const half2 *in, half2 *scratch, int batch, long long *timing, cudaStream_t);
     static void pass2(const half2 *scratch, half2 *out, int batch, cudaStream_t);
@@ -20,7 +20,8 @@ public:
 \end{lstlisting}
 \code{forward()} runs pass 1 and pass 2 per group of \code{group} signals through the scratch
 buffer. Groups were meant to keep the scratch in L2 between the passes; they do not help (pass 1
-is not DRAM bound), so use one group as large as the batch: \code{fft64k\_t plan(batch)}.
+is not DRAM bound), so the default is a large group, 1024 signals (256\,MB of scratch), which
+reaches the paper's throughput; a smaller group only saves memory.
 
 \section{Pass 1}
 The 16384-point kernel with another front. Item $w = 4s + r$ is $F_r$ of signal $s$; items are

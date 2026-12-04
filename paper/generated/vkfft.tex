@@ -1,0 +1,13 @@
+% written by paper/tools/repro_stats.py (vkfftCompare rounds, fftAccuracy). Do not edit.
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{rrrrrr}
+\toprule
+ & \multicolumn{3}{c}{GB/s (median)} & \multicolumn{2}{c}{rel.\ $L_2$ error, max} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+$N$ & ours & VkFFT & \cufft & ours & VkFFT \\
+\midrule
+16K & 2631 & 1887 & 1376 & $4.6\times10^{-4}$ & $2.1\times10^{-4}$ \\
+32K & 1701 & 941 & 1221 & $4.6\times10^{-4}$ & $3.0\times10^{-4}$ \\
+64K & 1159 & 938 & 994 & $5.1\times10^{-4}$ & $3.0\times10^{-4}$ \\
+\bottomrule
+\end{tabular}

@@ -478,24 +478,22 @@ CUtensorMap map_out(const half2 *out, int batch)
     return make_tensor_map(CU_TENSOR_MAP_DATA_TYPE_UINT32, 4, out, dims, strides, box);
 }
 
-/// Once per process: the shared memory opt-in, the register check of the handover, the clusters
+/// Once per device: the shared memory opt-in, the register check of the handover, the clusters
 /// that fit on the device at once (cudaOccupancyMaxActiveClusters)
 int prepare()
 {
-    static const auto max_clusters = [] {
+    return once_per_device([](int device) {
         CUDA_CHECK(cudaFuncSetAttribute(hfft_fft32k_kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, SMEM_BYTES));
 #if HFFT_SETMAXNREG
         cudaFuncAttributes attributes = {};
         CUDA_CHECK(cudaFuncGetAttributes(&attributes, hfft_fft32k_kernel));
         if (HANDOVER_REGS != attributes.numRegs) {
-            CV_Error(cv::Error::StsInternal, "fft32k: the kernel has " + std::to_string(attributes.numRegs)
+            HFFT_ERROR("fft32k: the kernel has " + std::to_string(attributes.numRegs)
                                                  + " registers per thread, the register handover needs "
                                                  + std::to_string(HANDOVER_REGS));
         }
 #endif
-        auto device = 0;
         auto sms = 0;
-        CUDA_CHECK(cudaGetDevice(&device));
         CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
         cudaLaunchConfig_t config = {};
         config.gridDim = dim3(2 * (sms >> 1));
@@ -504,8 +502,7 @@ int prepare()
         auto clusters = 0;
         CUDA_CHECK(cudaOccupancyMaxActiveClusters(&clusters, hfft_fft32k_kernel, &config));
         return std::max(1, clusters);
-    }();
-    return max_clusters;
+    });
 }
 
 void launch(const half2 *in, half2 *out, int batch, int debug, uint8_t *dump, long long *timing, cudaStream_t stream)
@@ -533,6 +530,7 @@ int fft32k_t::clusters(int batch)
 
 void fft32k_t::forward(const half2 *in, half2 *out, int batch, cudaStream_t stream)
 {
+    check_forward_args("fft32k_t::forward", in, out, batch, N);
     launch(in, out, batch, 0, nullptr, nullptr, stream);
 }
 

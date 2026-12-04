@@ -10,8 +10,8 @@ authors:
 doi: "10.5281/zenodo.24750456"
 repository-code: "https://github.com/gagikh/hfft"
 license: MIT
-version: "1.0.0"
-date-released: "2026-12-02"
+version: "1.1.0"
+date-released: "2026-12-04"
 abstract: >-
   Batched complex-to-complex FFTs in half precision (FP16 in and out, FP32 accumulation)
   for NVIDIA Hopper (H100) for N = 16384, 32768 and 65536. Each radix-16 stage is a GEMM

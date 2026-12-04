@@ -80,7 +80,28 @@ outputs, and stage 2 with 32-bit stores of (real, imaginary) pairs straight into
 5-dimensional TMA store box, which writes the result to global memory in natural order. We chose the
 layouts with a shared-memory simulator that counts the wavefronts of every warp access; every load
 and store of the final plan, including the radix-4 front, is free of bank conflicts.
-% TODO(data): the layout table (the bit permutations PERM0..2 and the store order) as a figure.
+Table~\ref{tab:layouts} gives the three layouts: each is a permutation of the 10 bits of a row
+index onto the 6 bits $m$ of the row within a tile and the 4 bits $t$ of the tile, and element $a$
+of row $(m,t)$ of plane $u$ lies at byte
+$32768u + 2048t + 1024\lfloor a/8\rfloor + 128(a\bmod8) + 16\big(\lfloor m/8\rfloor\oplus(a\bmod8)\big) + 2(m\bmod8)$.
+
+\begin{table}[t]
+\centering\small
+\caption{The work-buffer layouts of the 16384-point kernel: where each bit of a row index goes
+(\texttt{PERM} in \texttt{include/fft16k.hpp}). A row index has two 4-bit digits $d_0, d_1$ and the
+2-bit radix-4 output $r$; $m_i$ are the bits of the row within a 64-row tile, $t_i$ those of the tile.}
+\label{tab:layouts}
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}l*{10}{c}@{}}
+\toprule
+layout & $d_{0,0}$ & $d_{0,1}$ & $d_{0,2}$ & $d_{0,3}$ & $d_{1,0}$ & $d_{1,1}$ & $d_{1,2}$ & $d_{1,3}$ & $r_0$ & $r_1$ \\
+\midrule
+0 (stage 0 reads) & $t_0$ & $t_1$ & $m_2$ & $m_3$ & $m_4$ & $m_5$ & $t_2$ & $t_3$ & $m_0$ & $m_1$ \\
+1 (stage 1 reads) & $m_3$ & $m_4$ & $m_5$ & $t_0$ & $t_1$ & $t_2$ & $m_2$ & $t_3$ & $m_0$ & $m_1$ \\
+2 (stage 2 reads) & $m_0$ & $m_3$ & $m_4$ & $m_5$ & $t_0$ & $t_1$ & $t_2$ & $t_3$ & $m_1$ & $m_2$ \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \paragraph{Addresses.}
 Every layout is a permutation of address bits, with the 128\,B swizzle an XOR of bit groups, so the

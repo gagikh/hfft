@@ -5,8 +5,23 @@ type: software
 authors:
   - family-names: Hakobyan
     given-names: Gagik
+    email: gagik.hakobyan@ysu.am
     affiliation: Yerevan State University
-    # orcid: "https://orcid.org/0000-0000-0000-0000"
+    orcid: "https://orcid.org/0009-0008-5654-4492"
+  - family-names: Sargsyan
+    given-names: Sevak
+    email: sevak.sargsyan@rau.am
+    affiliation: "Russian-Armenian University, Institute of Mathematics, Physics and High Technologies"
+    orcid: "https://orcid.org/0000-0002-8831-4965"
+  - family-names: Sargsyan
+    given-names: Vahe
+    email: vahesargsyan@ysu.am
+    affiliation: "Yerevan State University; Institute for Informatics and Automation Problems"
+    orcid: "https://orcid.org/0000-0001-7861-983X"
+  - family-names: Saroyan
+    given-names: Erik
+    email: erik.saroyan@edu.ysu.am
+    affiliation: Yerevan State University
 doi: "10.5281/zenodo.24750455"
 repository-code: "https://github.com/gagikh/hfft"
 license: MIT

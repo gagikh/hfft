@@ -1,0 +1,263 @@
+node: gpu05
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+--- ./test_unit_tests_main fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_main,16384,4096,0,cufft,0.3885,1381.8,1995.0,1995.0
+abl,test_unit_tests_main,16384,4096,0,ours,0.2050,2619.4,1995.0,1964.9
+abl,test_unit_tests_main,16384,4096,1,cufft,0.3910,1373.2,1980.0,1977.9
+abl,test_unit_tests_main,16384,4096,1,ours,0.2043,2628.2,1980.0,1964.9
+abl,test_unit_tests_main,16384,4096,2,cufft,0.3907,1374.1,1980.0,1979.3
+abl,test_unit_tests_main,16384,4096,2,ours,0.2032,2641.7,1980.0,1965.0
+abl,test_unit_tests_main,16384,4096,3,cufft,0.3901,1376.3,1980.0,1979.1
+abl,test_unit_tests_main,16384,4096,3,ours,0.2041,2630.3,1980.0,1964.9
+abl,test_unit_tests_main,16384,4096,4,cufft,0.3912,1372.4,1980.0,1977.3
+abl,test_unit_tests_main,16384,4096,4,ours,0.2043,2628.2,1980.0,1965.0
+ablerr,test_unit_tests_main,4.5990e-04
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33546ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_abl1 fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_abl1,16384,4096,0,cufft,0.3902,1376.0,1980.0,1980.0
+abl,test_unit_tests_abl1,16384,4096,0,ours,0.2921,1838.1,1980.0,1980.0
+abl,test_unit_tests_abl1,16384,4096,1,cufft,0.3891,1379.7,1995.0,1995.0
+abl,test_unit_tests_abl1,16384,4096,1,ours,0.2942,1825.1,1995.0,1980.0
+abl,test_unit_tests_abl1,16384,4096,2,cufft,0.4010,1338.7,1980.0,1980.0
+abl,test_unit_tests_abl1,16384,4096,2,ours,0.2854,1881.0,1980.0,2099.7
+abl,test_unit_tests_abl1,16384,4096,3,cufft,0.3905,1374.8,1980.0,1980.0
+abl,test_unit_tests_abl1,16384,4096,3,ours,0.2857,1879.1,1980.0,2099.9
+abl,test_unit_tests_abl1,16384,4096,4,cufft,0.3904,1375.3,1980.0,1980.0
+abl,test_unit_tests_abl1,16384,4096,4,ours,0.2860,1877.1,1980.0,2100.0
+ablerr,test_unit_tests_abl1,4.5990e-04
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33536ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_abl2 fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_abl2,16384,4096,0,cufft,0.3897,1377.6,1980.0,1980.0
+abl,test_unit_tests_abl2,16384,4096,0,ours,0.2815,1907.2,1980.0,2099.5
+abl,test_unit_tests_abl2,16384,4096,1,cufft,0.3904,1375.2,1980.0,1980.0
+abl,test_unit_tests_abl2,16384,4096,1,ours,0.2808,1911.7,1980.0,2099.7
+abl,test_unit_tests_abl2,16384,4096,2,cufft,0.3895,1378.3,1995.0,1993.2
+abl,test_unit_tests_abl2,16384,4096,2,ours,0.2812,1909.1,1995.0,2099.6
+abl,test_unit_tests_abl2,16384,4096,3,cufft,0.3907,1374.1,1980.0,1977.6
+abl,test_unit_tests_abl2,16384,4096,3,ours,0.2819,1904.3,1980.0,2099.5
+abl,test_unit_tests_abl2,16384,4096,4,cufft,0.3907,1374.1,1980.0,1979.7
+abl,test_unit_tests_abl2,16384,4096,4,ours,0.2808,1911.9,1980.0,2099.4
+ablerr,test_unit_tests_abl2,4.5990e-04
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33558ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_abl3 fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_abl3,16384,4096,0,cufft,0.3897,1377.5,1980.0,1980.0
+abl,test_unit_tests_abl3,16384,4096,0,ours,0.2930,1832.2,1980.0,2099.6
+abl,test_unit_tests_abl3,16384,4096,1,cufft,0.3905,1375.0,1980.0,1980.0
+abl,test_unit_tests_abl3,16384,4096,1,ours,0.2920,1838.8,1980.0,2099.9
+abl,test_unit_tests_abl3,16384,4096,2,cufft,0.3901,1376.1,1980.0,1980.0
+abl,test_unit_tests_abl3,16384,4096,2,ours,0.2926,1834.7,1980.0,2099.8
+abl,test_unit_tests_abl3,16384,4096,3,cufft,0.3897,1377.7,1995.0,1995.0
+abl,test_unit_tests_abl3,16384,4096,3,ours,0.2937,1828.1,1995.0,2099.9
+abl,test_unit_tests_abl3,16384,4096,4,cufft,0.3904,1375.1,1980.0,1980.0
+abl,test_unit_tests_abl3,16384,4096,4,ours,0.2932,1831.0,1980.0,2099.7
+ablerr,test_unit_tests_abl3,4.5990e-04
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33530ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_abl4 fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_abl4,16384,4096,0,cufft,0.3900,1376.6,1980.0,1980.0
+abl,test_unit_tests_abl4,16384,4096,0,ours,0.2304,2329.7,1980.0,1977.6
+abl,test_unit_tests_abl4,16384,4096,1,cufft,0.3905,1374.9,1980.0,1980.0
+abl,test_unit_tests_abl4,16384,4096,1,ours,0.2283,2351.2,1980.0,1979.8
+abl,test_unit_tests_abl4,16384,4096,2,cufft,0.3905,1375.0,1980.0,1977.2
+abl,test_unit_tests_abl4,16384,4096,2,ours,0.2299,2335.0,1980.0,1979.9
+abl,test_unit_tests_abl4,16384,4096,3,cufft,0.3903,1375.5,1980.0,1980.0
+abl,test_unit_tests_abl4,16384,4096,3,ours,0.2294,2340.1,1980.0,1978.3
+abl,test_unit_tests_abl4,16384,4096,4,cufft,0.3914,1371.6,1980.0,1976.6
+abl,test_unit_tests_abl4,16384,4096,4,ours,0.2283,2351.9,1980.0,1980.0
+ablerr,test_unit_tests_abl4,4.5990e-04
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33558ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_abl5 fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_abl5,16384,4096,0,cufft,0.3903,1375.5,1980.0,1977.3
+abl,test_unit_tests_abl5,16384,4096,0,ours,0.2135,2514.6,1980.0,1976.6
+abl,test_unit_tests_abl5,16384,4096,1,cufft,0.3909,1373.3,1980.0,1977.3
+abl,test_unit_tests_abl5,16384,4096,1,ours,0.2155,2490.9,1980.0,1957.7
+abl,test_unit_tests_abl5,16384,4096,2,cufft,0.3909,1373.5,1980.0,1977.4
+abl,test_unit_tests_abl5,16384,4096,2,ours,0.2151,2496.1,1995.0,1965.0
+abl,test_unit_tests_abl5,16384,4096,3,cufft,0.3921,1369.1,1980.0,1974.9
+abl,test_unit_tests_abl5,16384,4096,3,ours,0.2146,2501.8,1980.0,1980.0
+abl,test_unit_tests_abl5,16384,4096,4,cufft,0.3913,1372.1,1980.0,1977.1
+abl,test_unit_tests_abl5,16384,4096,4,ours,0.2157,2488.5,1980.0,1965.0
+ablerr,test_unit_tests_abl5,4.5985e-04
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33581ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_front1 fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_front1,16384,4096,0,cufft,0.3904,1375.1,1980.0,1977.5
+abl,test_unit_tests_front1,16384,4096,0,ours,0.2044,2626.6,1980.0,1978.0
+abl,test_unit_tests_front1,16384,4096,1,cufft,0.3906,1374.4,1980.0,1980.0
+abl,test_unit_tests_front1,16384,4096,1,ours,0.2061,2604.3,1980.0,1980.0
+abl,test_unit_tests_front1,16384,4096,2,cufft,0.3905,1374.7,1980.0,1977.9
+abl,test_unit_tests_front1,16384,4096,2,ours,0.2030,2645.2,1980.0,1979.5
+abl,test_unit_tests_front1,16384,4096,3,cufft,0.3915,1371.2,1980.0,1977.4
+abl,test_unit_tests_front1,16384,4096,3,ours,0.2078,2583.3,1980.0,1978.9
+abl,test_unit_tests_front1,16384,4096,4,cufft,0.3910,1372.9,1980.0,1979.2
+abl,test_unit_tests_front1,16384,4096,4,ours,0.2061,2605.4,1980.0,1976.3
+ablerr,test_unit_tests_front1,1.1421e+00
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33552ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_front2 fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_front2,16384,4096,0,cufft,0.3904,1375.4,1980.0,1977.7
+abl,test_unit_tests_front2,16384,4096,0,ours,0.2067,2597.7,1980.0,1975.8
+abl,test_unit_tests_front2,16384,4096,1,cufft,0.3908,1373.7,1980.0,1977.8
+abl,test_unit_tests_front2,16384,4096,1,ours,0.2092,2565.7,1980.0,1980.0
+abl,test_unit_tests_front2,16384,4096,2,cufft,0.3909,1373.5,1980.0,1977.6
+abl,test_unit_tests_front2,16384,4096,2,ours,0.2069,2594.5,1980.0,1979.2
+abl,test_unit_tests_front2,16384,4096,3,cufft,0.3908,1373.8,1980.0,1979.4
+abl,test_unit_tests_front2,16384,4096,3,ours,0.2073,2589.9,1980.0,1980.0
+abl,test_unit_tests_front2,16384,4096,4,cufft,0.3898,1377.2,1995.0,1995.0
+abl,test_unit_tests_front2,16384,4096,4,ours,0.2089,2570.4,1995.0,1978.4
+ablerr,test_unit_tests_front2,1.1139e+00
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33563ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_nomaxnreg fftAblation
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+abl,test_unit_tests_nomaxnreg,16384,4096,0,cufft,0.3901,1376.2,1980.0,1977.6
+abl,test_unit_tests_nomaxnreg,16384,4096,0,ours,0.3279,1637.1,1980.0,2099.0
+abl,test_unit_tests_nomaxnreg,16384,4096,1,cufft,0.3904,1375.3,1980.0,1980.0
+abl,test_unit_tests_nomaxnreg,16384,4096,1,ours,0.3278,1637.6,1980.0,2098.6
+abl,test_unit_tests_nomaxnreg,16384,4096,2,cufft,0.3904,1375.4,1980.0,1980.0
+abl,test_unit_tests_nomaxnreg,16384,4096,2,ours,0.3278,1637.6,1980.0,2097.8
+abl,test_unit_tests_nomaxnreg,16384,4096,3,cufft,0.3911,1372.9,1980.0,1979.3
+abl,test_unit_tests_nomaxnreg,16384,4096,3,ours,0.3274,1639.8,1980.0,2098.6
+abl,test_unit_tests_nomaxnreg,16384,4096,4,cufft,0.3906,1374.6,1980.0,1980.0
+abl,test_unit_tests_nomaxnreg,16384,4096,4,ours,0.3279,1637.3,1980.0,2098.5
+ablerr,test_unit_tests_nomaxnreg,4.5990e-04
+PASS   : UnitTests::fftAblation()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 33559ms
+********* Finished testing of UnitTests *********
+--- exit code 0

@@ -50,6 +50,46 @@ at 65536. Both gain with the batch, ours more, since our persistent kernels have
 call of about 20\,\textmu s at 16384 points (presumably the first loads and the last stores of each
 SM, which nothing overlaps). At 16384 signals of 16384 points our kernel reaches 2774\,GB/s, 93\,\% of the copy.
 
+\paragraph{Small batches.}
+Our kernels give each signal one SM (16384 points), one cluster of two (32768) or four SMs, one per
+item (65536), so a batch smaller than the GPU leaves SMs idle, while \cufft spreads a signal over
+many. In job 424919 (batches of 1 to 528 signals, three rounds each) \cufft is faster up to 33
+signals at 16384 and 32768 points, where ours reaches 0.91--0.93 and 0.64--0.89 of its throughput,
+and up to 8 signals at 65536 points (0.67--0.90); ours is faster from 66 signals at 16384 and 32768
+points and from 16 at 65536. A single
+16384-point signal takes 13\,\textmu s with ours and 12 with \cufft.
+
+\paragraph{Register handover.}
+Without \texttt{setmaxnreg} (CMake option \texttt{HFFT\_SETMAXNREG=OFF}) every thread keeps the 168
+registers of the launch, and the consumers spill: 148, 232 and 252 bytes of spill stores in the
+16384-, 32768- and 65536-point kernels (\texttt{ptxas -v}, CUDA 13.1), none with the handover. On one
+node, alternating with \cufft as in fftCompare (job 424922), the throughput falls from 2608 to 1664\,GB/s
+($-36$\,\%), from 1699 to 1288 ($-24$\,\%) and from 1159 to 943 ($-19$\,\%), the last below
+\cufft's 994.
+
+\paragraph{Ablation.}
+Table~\ref{tab:ablation} takes the 16384-point kernel apart: each build removes one part of the
+design and changes nothing else, and all run in one job on one node, alternating with \cufft.
+The three parts that let loads, stores and stages overlap matter most: a ring of one slot, so that
+the next load waits for the store ($-29$\,\%); the slot released after stage 2 instead of right
+after the front, so that the next load starts later ($-27$\,\%); and one thread block per signal
+instead of a persistent grid, which pays the start-up of every block and lets nothing overlap across
+signals ($-30$\,\%). The register handover is the largest single part ($-38$\,\%, as in job 424922).
+Writing stage 2 in natural order and storing it with a plain 3-dimensional TMA box, instead of in
+the store order (Section~\ref{sec:kernels}) with the 5-dimensional box, costs 11\,\%; computing every
+front twiddle with \texttt{\_\_sincosf} instead of the recurrences costs 5\,\%. Removing the front's
+twiddles or all of its arithmetic changes the throughput by about 1\,\% (next section). Every build
+that computes the transform gives the same error, $4.6\times10^{-4}$.
+
+\begin{table}[t]
+\centering\small
+\caption{Ablation of the 16384-point kernel, batch 4096: median throughput over five rounds
+alternating with \cufft (job 443318, one node), the change against the kernel, and the largest
+relative $L_2$ error ($\times10^{-4}$) over 16 signals. $^*$Built for the timing only (wrong results).}
+\label{tab:ablation}
+\input{generated/ablation.tex}
+\end{table}
+
 \paragraph{VkFFT.}
 Table~\ref{tab:vkfft} adds VkFFT, measured in the same alternation. In half precision it is faster
 than \cufft at 16384 points (1887\,GB/s) and slower at 32768 and 65536 (941 and 938\,GB/s); ours is
@@ -66,6 +106,26 @@ Table~\ref{tab:results}) and the largest relative $L_2$ error over 256 signals.}
 \input{generated/vkfft.tex}
 \end{table}
 
+\paragraph{\cufftdx and small sizes.}
+Table~\ref{tab:cufftdx} adds \cufftdx from 256 to 32768 points. Up to 4096 points \cufft and
+\cufftdx both run at 2840--2930\,GB/s, 95--98\,\% of a device-to-device copy: at these sizes a
+transform is a copy with arithmetic on the way, and no kernel can gain more than a few percent,
+which is why our kernels start at 16384 points. At 8192 points \cufftdx falls to 2095\,GB/s and
+\cufft to 2627. At 16384 points \cufftdx, with two signals per thread block and 128\,KB of shared
+memory, reaches 2062\,GB/s, faster than \cufft (1370) and $0.78\times$ ours (2633); at 32768 points,
+where a thread block of 1024 threads holds two signals, it reaches 852\,GB/s, $0.49\times$ ours and
+below \cufft. Its error, $4.1$--$4.3\times10^{-3}$ from 8192 points on, is about $2.5\times$
+\cufft's and $9\times$ ours: it computes in half throughout.
+
+\begin{table}[t]
+\centering\small
+\caption{\cufftdx (block API, half precision) against \cufft and ours, batches of $2^{26}$ points:
+median throughput over three (up to 8192 points) or five alternating rounds, and the largest
+relative $L_2$ error over 64 signals (job 443317). Dx: \cufftdx.}
+\label{tab:cufftdx}
+\input{generated/cufftdx.tex}
+\end{table}
+
 \paragraph{Accuracy.}
 Over 256 signals per size our error is $4.6$--$5.1\times10^{-4}$ (medians $4.6$, $4.5$ and
 $5.0\times10^{-4}$), $3.6\times$ smaller than \cufft's ($1.7$--$1.8\times10^{-3}$) and $2.2$--$2.4$
@@ -79,6 +139,29 @@ radix-16 stages, and pass 2). The numpy model of the same arithmetic
 continue that growth. Storing the work buffer in single precision would make our error close to
 VkFFT's, but it doubles the shared memory per signal, which the 16384-point design cannot spare, and
 \wgmma would then need TF32 operands at half the rate.
+
+\paragraph{Structured signals.}
+Random inputs could hide errors that depend on the signal, so Table~\ref{tab:structured} repeats
+the comparison on structured classes. Our error stays at $2.4$--$5.1\times10^{-4}$ in every class
+and size, below that of noise for impulses, tones and two tones, and $3$--$7\times$ below \cufft's
+in every class. Two tones 80\,dB apart are resolved: the error at the weak tone's bin, relative to
+it, is $2.2$--$2.6\times10^{-4}$ for ours against $3.2$--$7.4\times10^{-4}$ for \cufft and $0.9$--$1.0\times10^{-3}$
+for \cufftdx. The amplitude does not matter between $2^{-12}$ and $2^{2}$, since the arithmetic is in
+f32 and the stages round relative to the values. A DC level is transformed exactly, until the sum
+$N\!\cdot\!A$ exceeds 65504; then the DC bin overflows to infinity in ours, \cufft and \cufftdx
+alike. In the two-pass transforms an intermediate $F_r[0]$ can overflow first, and pass 2 spreads it
+to the bins $k = 16384\,b$ (two of them at 32768 points, four at 65536); the other bins stay exact.
+Half input with a DC sum above the half range has no finite transform in half, whichever library
+computes it.
+
+\begin{table*}[t]
+\centering\small
+\caption{Median relative $L_2$ error ($\times10^{-4}$) over eight signals per class against
+\cufft's double-precision transform (job 443317). Two tones: the weak one 80\,dB below the strong;
+sparse: eight tones; random: uniform real and imaginary parts in $[-a, a)$.}
+\label{tab:structured}
+\input{generated/structured.tex}
+\end{table*}
 
 \paragraph{Keeping the scratch in L2.}
 The 65536-point scratch ($256$\,KB per signal) can stay in the 50\,MiB L2 between the passes if the

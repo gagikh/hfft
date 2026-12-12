@@ -11,7 +11,12 @@ barrier costs a round trip of 852 cycles. A TMA store of 16\,B rows reaches 674\
 16\,B stores that write half of every 32\,B sector reach 1264\,GB/s, against 2700--2830\,GB/s
 for contiguous stores: a partial sector costs a read-modify-write in DRAM (ECC). This last result
 fixed the output of every kernel: each writes its result through shared memory in an order that
-makes the TMA store contiguous. A \wgmma operand in a peer's shared memory was read correctly with
+makes the TMA store contiguous. An intake probe loads the kernels' 64\,KB TMA box into one thread
+block per SM, issuing the next load as soon as a ring slot is free (job 424933): an SM alone takes in
+102\Bpc from L2 with the kernels' ring of two slots (52 with one, 106 with three), but the rate per SM
+falls as more SMs load at once, to 51\Bpc on 66 SMs and 30 on all 132 (7.7\,TB/s in all); from DRAM
+all 132 SMs together get 2.7\,TB/s (10\Bpc each). The limit for loads under full load is therefore
+shared by the SMs, not the port of one SM. A \wgmma operand in a peer's shared memory was read correctly with
 every fence variant, and remote traffic interleaved with compute slowed both SMs, so bursts are
 better than a steady stream.
 
@@ -27,6 +32,9 @@ operation & rate \\
 local shared stores & 58--80\Bpc \\
 stores into a peer's shared memory & $\approx$19\Bpc \\
 cluster barrier, round trip & 852 cycles \\
+TMA loads of 64\,KB from L2, one SM & 102\Bpc \\
+\quad all 132 SMs at once, per SM & 30\Bpc \\
+\quad from DRAM, all SMs, per SM & 10\Bpc \\
 contiguous global stores (GPU) & 2700--2830\,GB/s \\
 16\,B stores, half of each 32\,B sector & 1264\,GB/s \\
 TMA store of 16\,B rows & 674\,GB/s \\
@@ -56,9 +64,13 @@ with whole quarters the critical-path loads come from one SM's TMA and all four 
 for the slowest, with 16\,KB pieces from all four TMAs the cost per load grows further. An
 all-to-all exchange (each thread block loads one contiguous quarter and sends three quarters of it
 to its peers) moves 48\,KB out and 48\,KB in per SM and item, at about 4\Bpc: four thread blocks
-writing into each other at once get a fifth of the one-way rate. In all three the SM's intake is the
-limit --- about 35\Bpc from L2 in the plain design, less through the cluster network --- not the
-L2's output, which the fourfold reading does not exhaust.
+writing into each other at once get a fifth of the one-way rate. The plain design takes in
+256\,KB per item in its 7343-cycle front, about 35\Bpc per SM, close to the 30\Bpc that the
+intake probe gets when all SMs load from L2 at once, against 102 for one SM alone: pass 1 runs at
+the limit of the path from L2 to the SMs under full load. The probes do not tell whether that limit
+lies in the L2's output or in the network that delivers it; multicast, which reads each quarter
+from L2 once, did not lift it, but it also changed the critical path, so it does not decide the
+question either. The cluster network, the alternative path, is slower still.
 
 \begin{table}[t]
 \centering\small

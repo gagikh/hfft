@@ -32,13 +32,23 @@
  *     ./bin/test_unit_tests forwardArgs           forward() rejects a negative batch, misaligned and overlapping arrays
  *     ./bin/test_unit_tests fftBatchSweep         fftCompare's protocol over batch sizes: 2^22 .. 2^28 points
  *                                                 per call for each N, 3 rounds; prints "sweep," CSV lines
+ *     ./bin/test_unit_tests cufftdxCompare        (HFFT_CUFFTDX builds) cuFFT, cuFFTDx and (16K, 32K) ours
+ *                                                 alternating, N = 256 .. 32768, plus the errors; "dx," lines
+ *     ./bin/test_unit_tests fftStructured         the error on structured signals (impulses, tones, two tones
+ *                                                 40-80 dB apart, chirps, real, sparse, amplitudes); "struct,"
+ *     ./bin/test_unit_tests fftAblation           16K: ours against cuFFT, alternating, for an ablation build
+ *                                                 (label: environment HFFT_LABEL); "abl," lines
+ *     ./bin/test_unit_tests fft32kTwoPass         32K: cuFFT, the cluster kernel and the two-pass one
+ *                                                 (fft32k2_t) alternating, plus each pass alone; "tp," lines
  */
 
 #include <common.hpp>
 #include <fft16k.hpp>
 #include <fft32k.hpp>
+#include <fft32k2.hpp>
 #include <fft64k.hpp>
 #include <probe_cluster.hpp>
+#include <probe_intake.hpp>
 #include <probe_tma.hpp>
 #include <probe_wgmma.hpp>
 #include <test_kernels.hpp>
@@ -46,6 +56,9 @@
 #include "test_utils.hpp"
 
 #include <QtTest/QtTest>
+#if HFFT_CUFFTDX
+#include "dx/cufftdx_runner.hpp"
+#endif
 #if HFFT_VKFFT
 #include <vkFFT.h>
 #endif
@@ -58,6 +71,7 @@
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iomanip>
@@ -190,6 +204,13 @@ private slots:
     void forwardArgs();
     void vkfftCompare();
     void fftAccuracy();
+    void intakeProbe();
+    void fftStampCost();
+    void fftSmallBatch();
+    void cufftdxCompare();
+    void fftStructured();
+    void fftAblation();
+    void fft32kTwoPass();
 };
 
 void UnitTests::initTestCase()
@@ -1265,6 +1286,533 @@ void UnitTests::fftAccuracy()
     measure(fft32_t::N, [](const fft_signals_t &d) { fft32_t::forward(d.in, d.out, d.batch, nullptr); });
     const fft64_t plan(SIGNALS);
     measure(fft64_t::N, [&](const fft_signals_t &d) { plan.forward(d.in, d.out, d.batch, nullptr); });
+}
+
+/**
+ * The intake of one SM with the kernels' TMA load (probe_intake_t): one CTA per SM on 1 .. all SMs,
+ * rings of 1-3 slots, sources in L2 (16 MB) and in DRAM (4 GB). Output: one
+ * "intake,ctas,footprint_mb,slots,bytes_per_clock,gbps" line per case.
+ */
+void UnitTests::intakeProbe()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    using intake_t = HFFT::probe_intake_t;
+    auto device = 0;
+    auto sms = 0;
+    CUDA_CHECK(cudaGetDevice(&device));
+    CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+    std::cerr << std::fixed << std::setprecision(2) << "intake,ctas,footprint_mb,slots,bytes_per_clock,gbps"
+              << std::endl;
+    for (const auto footprint : {size_t(16) << 20, size_t(4) << 30}) {
+        for (const auto ctas : {1, 2, 4, 8, 16, 33, 66, 99, sms}) {
+            // ring slots ("slots" is a Qt keyword): 1-3 on one SM and on all, the kernels' 2 between
+            for (auto depth = 1; depth <= 3; ++depth) {
+                if (2 != depth && 1 != ctas && sms != ctas) {
+                    continue;
+                }
+                const auto r = intake_t::measure(ctas, footprint, depth);
+                std::cerr << "intake," << ctas << ',' << (footprint >> 20) << ',' << depth << ','
+                          << r.bytes_per_clock << ',' << std::setprecision(1) << r.gbps << std::setprecision(2)
+                          << std::endl;
+                QVERIFY(0 < r.bytes_per_clock);
+            }
+        }
+    }
+}
+
+/**
+ * What the clock stamps cost: fftCompare's protocol (STAMP_ROUNDS rounds, each series after a
+ * cool-down), the plain call against the timed one, alternating. 64K: pass 1 (with or without the
+ * stamps) and pass 2 on an own scratch. Output: one "stamps,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot"
+ * line per series (impl: plain, stamped).
+ */
+void UnitTests::fftStampCost()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto STAMP_ROUNDS = 3;
+    constexpr auto COOL_MS = 3000;
+    std::cerr << std::fixed << std::setprecision(4)
+              << "stamps,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" << std::endl;
+    const auto print = [](int n, int batch, int round, const char *impl, const HFFT::stat_t &t) {
+        const auto bytes = 2.0 * batch * n * 4.0;
+        std::cerr << "stamps," << n << ',' << batch << ',' << round << ',' << impl << ',' << t.median << ','
+                  << std::setprecision(1) << bytes / (t.median * 1e6) << ',' << t.mhz_cool << ',' << t.mhz_hot
+                  << std::setprecision(4) << std::endl;
+    };
+    const auto compare = [&](int n, int batch, int phases, const auto &run) {
+        fft_signals_t data(batch, false, n);
+        long long *timing = nullptr;
+        CUDA_CHECK(cudaMalloc(&timing, size_t(batch) * phases * sizeof(long long)));
+        for (auto round = 0; round < STAMP_ROUNDS; ++round) {
+            print(n, batch, round, "plain",
+                  HFFT::time_calls([&] { run(data, nullptr); }, nullptr, 3, 300, 20, COOL_MS));
+            print(n, batch, round, "stamped",
+                  HFFT::time_calls([&] { run(data, timing); }, nullptr, 3, 300, 20, COOL_MS));
+        }
+        cudaFree(timing);
+    };
+    compare(fft_t::N, 4096, int(fft_t::phase_t::count), [](const fft_signals_t &data, long long *timing) {
+        if (nullptr == timing) {
+            fft_t::forward(data.in, data.out, data.batch, nullptr);
+        } else {
+            fft_t::timed(data.in, data.out, data.batch, timing, nullptr);
+        }
+    });
+    compare(fft32_t::N, 2048, 2 * int(fft32_t::phase_t::count), [](const fft_signals_t &data, long long *timing) {
+        if (nullptr == timing) {
+            fft32_t::forward(data.in, data.out, data.batch, nullptr);
+        } else {
+            fft32_t::timed(data.in, data.out, data.batch, timing, nullptr);
+        }
+    });
+    {
+        constexpr auto BATCH = 1024;
+        half2 *scratch = nullptr;
+        CUDA_CHECK(cudaMalloc(&scratch, size_t(BATCH) * fft64_t::BYTES));
+        // fft64k pass 1: 16 stamps per item, 4 items per signal
+        compare(fft64_t::N, BATCH, 4 * 16, [scratch](const fft_signals_t &data, long long *timing) {
+            fft64_t::pass1(data.in, scratch, data.batch, timing, nullptr);
+            fft64_t::pass2(scratch, data.out, data.batch, nullptr);
+        });
+        cudaFree(scratch);
+    }
+}
+
+/**
+ * Batches that do not fill the GPU (persistent kernels: one signal per SM, per cluster or, at 64K,
+ * four items per signal): fftCompare's protocol with SMALL_ROUNDS rounds and a shorter cool-down,
+ * batches 1 .. 528. Output: one "small,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" line per series.
+ */
+void UnitTests::fftSmallBatch()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto SMALL_ROUNDS = 3;
+    constexpr auto COOL_MS = 1000;
+    std::cerr << std::fixed << std::setprecision(4)
+              << "small,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" << std::endl;
+    const auto print = [](int n, int batch, int round, const char *impl, const HFFT::stat_t &t) {
+        const auto bytes = 2.0 * batch * n * 4.0;
+        std::cerr << "small," << n << ',' << batch << ',' << round << ',' << impl << ',' << t.median << ','
+                  << std::setprecision(1) << bytes / (t.median * 1e6) << ',' << t.mhz_cool << ',' << t.mhz_hot
+                  << std::setprecision(4) << std::endl;
+    };
+    const int batches[] = {1, 2, 4, 8, 16, 33, 66, 132, 264, 528};
+    const auto sweep = [&](int n, const auto &make) {
+        for (const auto batch : batches) {
+            fft_signals_t data(batch, false, n);
+            const auto ours = make(data);
+            for (auto round = 0; round < SMALL_ROUNDS; ++round) {
+                print(n, batch, round, "cufft", cufft_c16f(data, COOL_MS));
+                print(n, batch, round, "ours", HFFT::time_calls(ours, nullptr, 3, 300, 20, COOL_MS));
+            }
+        }
+    };
+    sweep(fft_t::N, [](const fft_signals_t &data) {
+        return std::function<void()>([&data] { fft_t::forward(data.in, data.out, data.batch, nullptr); });
+    });
+    sweep(fft32_t::N, [](const fft_signals_t &data) {
+        return std::function<void()>([&data] { fft32_t::forward(data.in, data.out, data.batch, nullptr); });
+    });
+    sweep(fft64_t::N, [](const fft_signals_t &data) {
+        const auto plan = std::make_shared<fft64_t>(data.batch);
+        return std::function<void()>([&data, plan] { plan->forward(data.in, data.out, data.batch, nullptr); });
+    });
+}
+
+namespace {
+
+/// "label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" (fftCompare's columns) with a prefix
+void print_series(const std::string &prefix, int n, int batch, int round, const char *impl, const HFFT::stat_t &t)
+{
+    const auto bytes = 2.0 * batch * n * 4.0;
+    std::cerr << std::fixed << std::setprecision(4) << prefix << ',' << n << ',' << batch << ',' << round << ','
+              << impl << ',' << t.median << ',' << std::setprecision(1) << bytes / (t.median * 1e6) << ','
+              << t.mhz_cool << ',' << t.mhz_hot << std::setprecision(4) << std::endl;
+}
+
+/// Median and largest of the relative errors of data.out against cuFFT Z2Z: "prefix,N,impl,signals,median,max"
+void print_errors(const std::string &prefix, int n, const char *impl, const fft_signals_t &data)
+{
+    auto e = errors_against_z2z(data);
+    std::sort(e.begin(), e.end());
+    const auto median = 0.5 * (e[e.size() / 2 - 1] + e[e.size() / 2]);
+    std::cerr << prefix << ',' << n << ',' << impl << ',' << e.size() << ',' << std::scientific << std::setprecision(4)
+              << median << ',' << e.back() << std::fixed << std::endl;
+}
+
+/// cuFFT Z2Z of data.in (the reference), batch x points
+std::vector<cplx> z2z_reference(const fft_signals_t &data)
+{
+    const auto n = data.points;
+    double2 *z = nullptr;
+    CUDA_CHECK(cudaMalloc(&z, size_t(data.batch) * n * sizeof(double2)));
+    HFFT::convert(data.in, z, size_t(data.batch) * n, nullptr);
+    cufftHandle plan = 0;
+    CUFFT_CHECK(cufftPlan1d(&plan, n, CUFFT_Z2Z, data.batch));
+    CUFFT_CHECK(cufftExecZ2Z(plan, z, z, CUFFT_FORWARD));
+    CUDA_CHECK(cudaDeviceSynchronize());
+    cufftDestroy(plan);
+    std::vector<double2> ref(size_t(data.batch) * n);
+    CUDA_CHECK(cudaMemcpy(ref.data(), z, ref.size() * sizeof(double2), cudaMemcpyDeviceToHost));
+    cudaFree(z);
+    std::vector<cplx> v(ref.size());
+    for (size_t i = 0; i < v.size(); ++i) {
+        v[i] = {ref[i].x, ref[i].y};
+    }
+    return v;
+}
+
+} // namespace
+
+/**
+ * cuFFTDx (MathDx, a device library: one FFT per thread block, half precision in __half2 pairs) as a
+ * third baseline: fftCompare's protocol (cool-down, warm-up, 20 timed calls) alternating cuFFT,
+ * cuFFTDx and, at 16384 and 32768 points, ours, for N = 256 .. 32768 (2^26 points per call, as
+ * fftCompare); cuFFTDx has no 65536-point C2C block FFT in half precision. Then the errors on 64
+ * signals against cuFFT Z2Z. Output: "dxinfo," (the block shape), "dx,N,batch,round,impl,ms,gbps,
+ * mhz_cool,mhz_hot" and "dxacc,N,impl,signals,median,max" lines.
+ */
+void UnitTests::cufftdxCompare()
+{
+#if !HFFT_CUFFTDX
+    QSKIP("built without HFFT_CUFFTDX");
+#else
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto COOL_MS = 3000;
+    constexpr auto POINTS = 1 << 26;
+    std::cerr << "dx,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" << std::endl;
+    for (auto n = 256; n <= 32768; n <<= 1) {
+        if (!HFFT_TEST::cufftdx_supported(n)) {
+            continue;
+        }
+        std::cerr << "dxinfo," << n << ',' << HFFT_TEST::cufftdx_describe(n) << std::endl;
+        const auto rounds = 16384 > n ? 3 : 5;
+        const auto batch = POINTS / n;
+        const auto ours = [n](const fft_signals_t &d) {
+            if (fft_t::N == n) {
+                fft_t::forward(d.in, d.out, d.batch, nullptr);
+            } else {
+                fft32_t::forward(d.in, d.out, d.batch, nullptr);
+            }
+        };
+        const auto has_ours = fft_t::N == n || fft32_t::N == n;
+        {
+            fft_signals_t data(batch, false, n);
+            for (auto round = 0; round < rounds; ++round) {
+                print_series("dx", n, batch, round, "cufft", cufft_c16f(data, COOL_MS));
+                print_series("dx", n, batch, round, "cufftdx",
+                             HFFT::time_calls([&] { HFFT_TEST::cufftdx_forward(n, data.in, data.out, batch, nullptr); },
+                                              nullptr, 3, 300, 20, COOL_MS));
+                if (has_ours) {
+                    print_series("dx", n, batch, round, "ours",
+                                 HFFT::time_calls([&] { ours(data); }, nullptr, 3, 300, 20, COOL_MS));
+                }
+            }
+        }
+        fft_signals_t small(64, false, n);
+        HFFT_TEST::cufftdx_forward(n, small.in, small.out, small.batch, nullptr);
+        CUDA_CHECK(cudaDeviceSynchronize());
+        print_errors("dxacc", n, "cufftdx", small);
+        cufft_c16f(small, 0);
+        print_errors("dxacc", n, "cufft", small);
+        if (has_ours) {
+            ours(small);
+            CUDA_CHECK(cudaDeviceSynchronize());
+            print_errors("dxacc", n, "ours", small);
+        }
+    }
+#endif
+}
+
+/**
+ * The error on structured signals (the random signals of fftAccuracy aside): per class, 8 signals of
+ * N points, rounded to half, each implementation against cuFFT Z2Z of the same inputs. Classes:
+ * an impulse; DC (0.25); a tone on a bin and between two bins (amplitude 0.5); two tones 40, 60 and
+ * 80 dB apart (the weak one's own error); a chirp; a real signal; 8 sparse tones; a tone in noise;
+ * uniform random signals of amplitude 2^-12 .. 4; DC of amplitude 1, 2, 4 (the output N A overflows
+ * half, 65504, where N A > 65504). Metrics per class (median over the signals): the relative L2
+ * error, the largest error relative to the largest output, the error floor rms(e) / max |X| in dB,
+ * the weak tone's relative error (two tones), and the count of non-finite outputs (all signals).
+ * Output: "struct,N,class,impl,rel_l2,max_err,floor_db,weak_err,nonfinite" lines.
+ */
+void UnitTests::fftStructured()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto SIGNALS = 8;
+    constexpr double PI = 3.14159265358979323846;
+    using sig_t = std::vector<std::complex<float>>;
+    struct class_t
+    {
+        std::string name;
+        std::function<sig_t(int n, int b)> make;
+        std::function<int(int n, int b)> weak; ///< the weak tone's bin, or -1
+    };
+    const auto tone = [PI](sig_t &x, double amp, double k, double phase) {
+        const auto n = double(x.size());
+        for (size_t i = 0; i < x.size(); ++i) {
+            const auto a = 2.0 * PI * k * double(i) / n + phase;
+            x[i] += std::complex<float>(float(amp * std::cos(a)), float(amp * std::sin(a)));
+        }
+    };
+    const auto no_weak = [](int, int) { return -1; };
+    std::vector<class_t> classes;
+    classes.push_back({"impulse", [](int n, int b) { sig_t x(n); x[size_t(b) * 4099 % n] = 1.f; return x; }, no_weak});
+    classes.push_back({"dc", [](int n, int) { return sig_t(n, std::complex<float>(0.25f, 0.f)); }, no_weak});
+    classes.push_back({"tone", [&](int n, int b) { sig_t x(n); tone(x, 0.5, 1000 + 517 * b, 0.3 * b); return x; }, no_weak});
+    classes.push_back({"tone_off_bin", [&](int n, int b) { sig_t x(n); tone(x, 0.5, 1000.5 + 517 * b, 0.3 * b); return x; },
+                       no_weak});
+    for (const auto db : {40, 60, 80}) {
+        const auto weak_amp = 0.5 * std::pow(10.0, -db / 20.0);
+        classes.push_back({"two_tones_" + std::to_string(db) + "db",
+                           [&, weak_amp](int n, int b) {
+                               sig_t x(n);
+                               tone(x, 0.5, 1000 + 517 * b, 0.0);
+                               tone(x, weak_amp, 1000 + 517 * b + n / 4 + 3, 0.7);
+                               return x;
+                           },
+                           [](int n, int b) { return 1000 + 517 * b + n / 4 + 3; }});
+    }
+    classes.push_back({"chirp", [PI](int n, int b) {
+                           sig_t x(n);
+                           for (auto i = 0; i < n; ++i) {
+                               const auto a = PI * double(i) * double(i) / double(n) + 0.1 * b;
+                               x[i] = {float(0.5 * std::cos(a)), float(0.5 * std::sin(a))};
+                           }
+                           return x;
+                       },
+                       no_weak});
+    classes.push_back({"real", [](int n, int b) {
+                           std::mt19937 gen(100 + b);
+                           std::uniform_real_distribution<float> dist(-1.f, 1.f);
+                           sig_t x(n);
+                           for (auto &v : x) {
+                               v = {dist(gen), 0.f};
+                           }
+                           return x;
+                       },
+                       no_weak});
+    classes.push_back({"sparse8", [&](int n, int b) {
+                           std::mt19937 gen(200 + b);
+                           std::uniform_int_distribution<int> bin(0, n - 1);
+                           std::uniform_real_distribution<double> ph(0.0, 2.0 * PI);
+                           sig_t x(n);
+                           for (auto t = 0; t < 8; ++t) {
+                               tone(x, 0.05, bin(gen), ph(gen));
+                           }
+                           return x;
+                       },
+                       no_weak});
+    classes.push_back({"tone_in_noise", [&](int n, int b) {
+                           std::mt19937 gen(300 + b);
+                           std::uniform_real_distribution<float> dist(-0.01f, 0.01f);
+                           sig_t x(n);
+                           tone(x, 0.5, 1000 + 517 * b, 0.0);
+                           for (auto &v : x) {
+                               v += std::complex<float>(dist(gen), dist(gen));
+                           }
+                           return x;
+                       },
+                       no_weak});
+    for (const auto e2 : {-12, -6, 0, 2}) {
+        const auto amp = std::ldexp(1.0f, e2);
+        classes.push_back({"random_2^" + std::to_string(e2), [amp](int n, int b) {
+                               std::mt19937 gen(400 + b);
+                               std::uniform_real_distribution<float> dist(-amp, amp);
+                               sig_t x(n);
+                               for (auto &v : x) {
+                                   v = {dist(gen), dist(gen)};
+                               }
+                               return x;
+                           },
+                           no_weak});
+    }
+    for (const auto amp : {1.f, 2.f, 4.f}) {
+        classes.push_back({"dc_" + std::to_string(int(amp)),
+                           [amp](int n, int) { return sig_t(n, std::complex<float>(amp, 0.f)); }, no_weak});
+    }
+
+    std::cerr << "struct,N,class,impl,rel_l2,max_err,floor_db,weak_err,nonfinite" << std::endl;
+    const auto median = [](std::vector<double> v) {
+        std::sort(v.begin(), v.end());
+        return v.empty() ? 0.0 : 0.5 * (v[(v.size() - 1) / 2] + v[v.size() / 2]);
+    };
+    using run_t = std::function<void(const fft_signals_t &)>;
+    const auto measure = [&](int n, const std::vector<std::pair<const char *, run_t>> &impls) {
+        for (const auto &c : classes) {
+            fft_signals_t data(SIGNALS, false, n);
+            std::vector<half2> host(size_t(SIGNALS) * n);
+            for (auto b = 0; b < SIGNALS; ++b) {
+                const auto x = c.make(n, b);
+                for (auto i = 0; i < n; ++i) {
+                    host[size_t(b) * n + i].x = __float2half(x[i].real());
+                    host[size_t(b) * n + i].y = __float2half(x[i].imag());
+                }
+            }
+            CUDA_CHECK(cudaMemcpy(data.in, host.data(), host.size() * sizeof(half2), cudaMemcpyHostToDevice));
+            const auto ref = z2z_reference(data);
+            for (const auto &impl : impls) {
+                CUDA_CHECK(cudaMemset(data.out, 0, host.size() * sizeof(half2)));
+                impl.second(data);
+                CUDA_CHECK(cudaDeviceSynchronize());
+                std::vector<double> rel, worst, floor, weak;
+                auto nonfinite = 0;
+                for (auto b = 0; b < SIGNALS; ++b) {
+                    const auto got = data.host(data.out, b);
+                    auto num = 0.0;
+                    auto den = 0.0;
+                    auto emax = 0.0;
+                    auto xmax = 0.0;
+                    for (auto k = 0; k < n; ++k) {
+                        const auto &want = ref[size_t(b) * n + k];
+                        if (!std::isfinite(got[k].real()) || !std::isfinite(got[k].imag())) {
+                            ++nonfinite;
+                            continue;
+                        }
+                        const auto e = std::abs(got[k] - want);
+                        num += e * e;
+                        den += std::norm(want);
+                        emax = std::max(emax, e);
+                        xmax = std::max(xmax, std::abs(want));
+                    }
+                    rel.push_back(0 < den ? std::sqrt(num / den) : 0.0);
+                    worst.push_back(0 < xmax ? emax / xmax : 0.0);
+                    floor.push_back(0 < xmax && 0 < num ? 20.0 * std::log10(std::sqrt(num / n) / xmax) : -400.0);
+                    const auto kw = c.weak(n, b);
+                    if (0 <= kw) {
+                        const auto &want = ref[size_t(b) * n + kw];
+                        weak.push_back(std::abs(got[kw] - want) / std::abs(want));
+                    }
+                }
+                std::cerr << "struct," << n << ',' << c.name << ',' << impl.first << ',' << std::scientific
+                          << std::setprecision(3) << median(rel) << ',' << median(worst) << ',' << std::fixed
+                          << std::setprecision(1) << median(floor) << ',' << std::scientific << std::setprecision(3)
+                          << (weak.empty() ? 0.0 : median(weak)) << ',' << nonfinite << std::fixed << std::endl;
+            }
+        }
+    };
+    const run_t cufft = [](const fft_signals_t &d) { cufft_c16f(d, 0); };
+    std::vector<std::pair<const char *, run_t>> i16 = {
+        {"ours", [](const fft_signals_t &d) { fft_t::forward(d.in, d.out, d.batch, nullptr); }}, {"cufft", cufft}};
+    std::vector<std::pair<const char *, run_t>> i32 = {
+        {"ours", [](const fft_signals_t &d) { fft32_t::forward(d.in, d.out, d.batch, nullptr); }},
+        {"ours_two_pass", [](const fft_signals_t &d) {
+             const HFFT::fft32k2_t plan(d.batch);
+             plan.forward(d.in, d.out, d.batch, nullptr);
+             CUDA_CHECK(cudaDeviceSynchronize());
+         }},
+        {"cufft", cufft}};
+    const fft64_t plan64(SIGNALS);
+    std::vector<std::pair<const char *, run_t>> i64 = {
+        {"ours", [&plan64](const fft_signals_t &d) { plan64.forward(d.in, d.out, d.batch, nullptr); }}, {"cufft", cufft}};
+#if HFFT_CUFFTDX
+    const run_t dx = [](const fft_signals_t &d) { HFFT_TEST::cufftdx_forward(d.points, d.in, d.out, d.batch, nullptr); };
+    i16.push_back({"cufftdx", dx});
+    i32.push_back({"cufftdx", dx});
+#endif
+    measure(fft_t::N, i16);
+    measure(fft32_t::N, i32);
+    measure(fft64_t::N, i64);
+}
+
+/**
+ * The ablation of the 16K kernel: fftCompare's protocol at 16384 points (ROUNDS rounds, cuFFT and ours
+ * alternating) in a build with one part changed (HFFT_ABLATION, HFFT_FRONT_VARIANT, HFFT_SETMAXNREG;
+ * the label, from the environment variable HFFT_LABEL, names it), then the largest error of 16
+ * signals (variants that leave out arithmetic give wrong results on purpose). Output: "abl,label,N,
+ * batch,round,impl,ms,gbps,mhz_cool,mhz_hot" and "ablerr,label,worst" lines.
+ */
+void UnitTests::fftAblation()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    constexpr auto ROUNDS = 5;
+    constexpr auto COOL_MS = 3000;
+    const auto *env = std::getenv("HFFT_LABEL");
+    const std::string label = nullptr != env ? env : "main";
+    const auto prefix = "abl," + label;
+    std::cerr << "abl,label,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" << std::endl;
+    {
+        const auto batch = 4096;
+        fft_signals_t data(batch);
+        for (auto round = 0; round < ROUNDS; ++round) {
+            print_series(prefix, fft_t::N, batch, round, "cufft", cufft_c16f(data, COOL_MS));
+            print_series(prefix, fft_t::N, batch, round, "ours",
+                         HFFT::time_calls([&] { fft_t::forward(data.in, data.out, batch, nullptr); }, nullptr, 3, 300,
+                                          20, COOL_MS));
+        }
+    }
+    fft_signals_t small(16);
+    fft_t::forward(small.in, small.out, small.batch, nullptr);
+    CUDA_CHECK(cudaDeviceSynchronize());
+    auto worst = 0.0;
+    for (const auto e : errors_against_z2z(small)) {
+        worst = std::max(worst, e);
+    }
+    std::cerr << "ablerr," << label << ',' << std::scientific << worst << std::fixed << std::endl;
+}
+
+/**
+ * The 32768-point FFT in two passes without a cluster (fft32k2_t, built for this comparison) against
+ * the cluster kernel (fft32k_t) and cuFFT: fftCompare's protocol (ROUNDS rounds, the three
+ * alternating, batch 2048), each pass alone (one series each), and the errors on 64 signals. The
+ * two-pass kernel must be correct (FFT_TOL). Output: "tp,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot",
+ * "tppass,N,batch,round,pass,..." and "tpacc,N,impl,signals,median,max" lines.
+ */
+void UnitTests::fft32kTwoPass()
+{
+    if (!m_gpu) {
+        QSKIP(m_why.c_str());
+    }
+    using two_t = HFFT::fft32k2_t;
+    constexpr auto ROUNDS = 5;
+    constexpr auto COOL_MS = 3000;
+    constexpr auto BATCH = 2048;
+    {
+        fft_signals_t small(64, false, two_t::N);
+        const two_t plan(small.batch);
+        plan.forward(small.in, small.out, small.batch, nullptr);
+        CUDA_CHECK(cudaDeviceSynchronize());
+        auto worst = 0.0;
+        for (const auto e : errors_against_z2z(small)) {
+            worst = std::max(worst, e);
+        }
+        print_errors("tpacc", two_t::N, "two_pass", small);
+        fft32_t::forward(small.in, small.out, small.batch, nullptr);
+        CUDA_CHECK(cudaDeviceSynchronize());
+        print_errors("tpacc", two_t::N, "cluster", small);
+        QVERIFY2(worst < FFT_TOL, "the two-pass 32768-point FFT is wrong");
+    }
+    std::cerr << "tp,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot" << std::endl;
+    fft_signals_t data(BATCH, false, two_t::N);
+    const two_t plan(BATCH);
+    for (auto round = 0; round < ROUNDS; ++round) {
+        print_series("tp", two_t::N, BATCH, round, "cufft", cufft_c16f(data, COOL_MS));
+        print_series("tp", two_t::N, BATCH, round, "cluster",
+                     HFFT::time_calls([&] { fft32_t::forward(data.in, data.out, BATCH, nullptr); }, nullptr, 3, 300, 20,
+                                      COOL_MS));
+        print_series("tp", two_t::N, BATCH, round, "two_pass",
+                     HFFT::time_calls([&] { plan.forward(data.in, data.out, BATCH, nullptr); }, nullptr, 3, 300, 20,
+                                      COOL_MS));
+    }
+    half2 *scratch = nullptr;
+    CUDA_CHECK(cudaMalloc(&scratch, size_t(BATCH) * two_t::BYTES));
+    print_series("tppass", two_t::N, BATCH, 0, "pass1",
+                 HFFT::time_calls([&] { two_t::pass1(data.in, scratch, BATCH, nullptr); }, nullptr, 3, 300, 20, COOL_MS));
+    print_series("tppass", two_t::N, BATCH, 0, "pass2",
+                 HFFT::time_calls([&] { two_t::pass2(scratch, data.out, BATCH, nullptr); }, nullptr, 3, 300, 20,
+                                  COOL_MS));
+    cudaFree(scratch);
 }
 
 QTEST_MAIN(UnitTests)

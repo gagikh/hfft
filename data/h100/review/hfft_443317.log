@@ -1,0 +1,297 @@
+node: gpu05
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+--- ./test_unit_tests_main fft32kTwoPass cufftdxCompare fftStructured
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+tpacc,32768,two_pass,64,5.0205e-04,5.0615e-04
+tpacc,32768,cluster,64,4.5479e-04,4.5921e-04
+tp,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+tp,32768,2048,0,cufft,0.4387,1223.9,1980.0,1980.0
+tp,32768,2048,0,cluster,0.3159,1699.6,1980.0,1980.0
+tp,32768,2048,0,two_pass,0.3899,1376.9,1980.0,1979.7
+tp,32768,2048,1,cufft,0.4394,1221.7,1980.0,1979.7
+tp,32768,2048,1,cluster,0.3065,1751.4,1980.0,2085.0
+tp,32768,2048,1,two_pass,0.3917,1370.5,1980.0,1980.0
+tp,32768,2048,2,cufft,0.4383,1224.8,1980.0,1980.0
+tp,32768,2048,2,cluster,0.3159,1699.7,1980.0,1980.0
+tp,32768,2048,2,two_pass,0.3902,1375.9,1980.0,1979.6
+tp,32768,2048,3,cufft,0.4393,1222.2,1980.0,1976.2
+tp,32768,2048,3,cluster,0.3080,1743.1,1980.0,2085.0
+tp,32768,2048,3,two_pass,0.3893,1379.0,1980.0,1980.0
+tp,32768,2048,4,cufft,0.4399,1220.4,1980.0,1973.1
+tp,32768,2048,4,cluster,0.3060,1754.7,1995.0,2085.0
+tp,32768,2048,4,two_pass,0.3906,1374.6,1980.0,1980.0
+tppass,32768,2048,0,pass1,0.2007,2675.4,1980.0,1917.9
+tppass,32768,2048,0,pass2,0.1992,2694.9,1980.0,1980.0
+PASS   : UnitTests::fft32kTwoPass()
+dx,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+dxinfo,256,cuFFTDx 1.5.0, N 256, EPT 16, FFTs per block 16, threads 16 x 8, shared memory 8192 B
+dx,256,262144,0,cufft,0.1834,2926.7,1980.0,1980.0
+dx,256,262144,0,cufftdx,0.1845,2909.2,1980.0,1980.0
+dx,256,262144,1,cufft,0.1832,2930.5,1980.0,1980.0
+dx,256,262144,1,cufftdx,0.1847,2906.2,1980.0,1980.0
+dx,256,262144,2,cufft,0.1832,2930.3,1980.0,1975.8
+dx,256,262144,2,cufftdx,0.1847,2906.9,1980.0,1980.0
+dxacc,256,cufftdx,64,1.6265e-03,1.8494e-03
+dxacc,256,cufft,64,8.4135e-04,8.9726e-04
+dxinfo,512,cuFFTDx 1.5.0, N 512, EPT 8, FFTs per block 6, threads 64 x 3, shared memory 12288 B
+dx,512,131072,0,cufft,0.1834,2926.7,1980.0,1980.0
+dx,512,131072,0,cufftdx,0.1847,2906.7,1980.0,1980.0
+dx,512,131072,1,cufft,0.1834,2927.5,1980.0,1977.7
+dx,512,131072,1,cufftdx,0.1849,2903.9,1980.0,1980.0
+dx,512,131072,2,cufft,0.1833,2929.2,1980.0,1980.0
+dx,512,131072,2,cufftdx,0.1845,2909.4,1980.0,1980.0
+dxacc,512,cufftdx,64,1.2023e-03,1.2710e-03
+dxacc,512,cufft,64,9.2669e-04,9.8570e-04
+dxinfo,1024,cuFFTDx 1.5.0, N 1024, EPT 16, FFTs per block 2, threads 64 x 1, shared memory 4096 B
+dx,1024,65536,0,cufft,0.1833,2928.7,1980.0,1977.7
+dx,1024,65536,0,cufftdx,0.1846,2908.7,1980.0,1980.0
+dx,1024,65536,1,cufft,0.1836,2924.4,1980.0,1980.0
+dx,1024,65536,1,cufftdx,0.1845,2910.4,1980.0,1980.0
+dx,1024,65536,2,cufft,0.1835,2925.4,1980.0,1980.0
+dx,1024,65536,2,cufftdx,0.1847,2907.2,1980.0,1980.0
+dxacc,1024,cufftdx,64,1.9686e-03,2.0429e-03
+dxacc,1024,cufft,64,9.9566e-04,1.0378e-03
+dxinfo,2048,cuFFTDx 1.5.0, N 2048, EPT 16, FFTs per block 2, threads 128 x 1, shared memory 8192 B
+dx,2048,32768,0,cufft,0.1897,2830.4,1980.0,1980.0
+dx,2048,32768,0,cufftdx,0.1849,2903.1,1980.0,1976.8
+dx,2048,32768,1,cufft,0.1900,2825.2,1980.0,1976.9
+dx,2048,32768,1,cufftdx,0.1848,2905.6,1980.0,1980.0
+dx,2048,32768,2,cufft,0.1898,2828.3,1980.0,1979.2
+dx,2048,32768,2,cufftdx,0.1847,2906.7,1980.0,1980.0
+dxacc,2048,cufftdx,64,2.1076e-03,2.1783e-03
+dxacc,2048,cufft,64,1.0678e-03,1.1058e-03
+dxinfo,4096,cuFFTDx 1.5.0, N 4096, EPT 16, FFTs per block 2, threads 256 x 1, shared memory 16384 B
+dx,4096,16384,0,cufft,0.1849,2903.1,1980.0,1980.0
+dx,4096,16384,0,cufftdx,0.1889,2841.9,1980.0,1980.0
+dx,4096,16384,1,cufft,0.1859,2888.6,1980.0,1980.0
+dx,4096,16384,1,cufftdx,0.1889,2841.9,1980.0,1980.0
+dx,4096,16384,2,cufft,0.1848,2904.6,1980.0,1980.0
+dx,4096,16384,2,cufftdx,0.1887,2844.8,1980.0,1980.0
+dxacc,4096,cufftdx,64,2.2947e-03,2.3355e-03
+dxacc,4096,cufft,64,1.5043e-03,1.5358e-03
+dxinfo,8192,cuFFTDx 1.5.0, N 8192, EPT 32, FFTs per block 2, threads 256 x 1, shared memory 65536 B
+dx,8192,8192,0,cufft,0.2045,2625.1,1980.0,1980.0
+dx,8192,8192,0,cufftdx,0.2557,2099.5,1980.0,1980.0
+dx,8192,8192,1,cufft,0.2044,2627.2,1980.0,1980.0
+dx,8192,8192,1,cufftdx,0.2568,2090.9,1980.0,1979.8
+dx,8192,8192,2,cufft,0.2043,2627.6,1980.0,1980.0
+dx,8192,8192,2,cufftdx,0.2562,2095.4,1980.0,1980.0
+dxacc,8192,cufftdx,64,4.2160e-03,4.2774e-03
+dxacc,8192,cufft,64,1.5807e-03,1.6031e-03
+dxinfo,16384,cuFFTDx 1.5.0, N 16384, EPT 32, FFTs per block 2, threads 512 x 1, shared memory 131072 B
+dx,16384,4096,0,cufft,0.3925,1367.9,1980.0,1977.2
+dx,16384,4096,0,cufftdx,0.2597,2066.9,1980.0,1979.6
+dx,16384,4096,0,ours,0.2048,2620.8,1980.0,1965.0
+dx,16384,4096,1,cufft,0.3924,1368.1,1980.0,1978.0
+dx,16384,4096,1,cufftdx,0.2594,2069.6,1980.0,1979.8
+dx,16384,4096,1,ours,0.2038,2634.8,1980.0,1965.0
+dx,16384,4096,2,cufft,0.3920,1369.6,1980.0,1980.0
+dx,16384,4096,2,cufftdx,0.2618,2050.6,1980.0,1980.0
+dx,16384,4096,2,ours,0.2039,2633.2,1980.0,1965.0
+dx,16384,4096,3,cufft,0.3915,1371.3,1980.0,1979.1
+dx,16384,4096,3,cufftdx,0.2607,2059.2,1980.0,1979.6
+dx,16384,4096,3,ours,0.2043,2627.8,1980.0,1963.0
+dx,16384,4096,4,cufft,0.3920,1369.5,1980.0,1980.0
+dx,16384,4096,4,cufftdx,0.2604,2061.6,1980.0,1980.0
+dx,16384,4096,4,ours,0.2038,2633.8,1980.0,1965.0
+dxacc,16384,cufftdx,64,4.2514e-03,4.3046e-03
+dxacc,16384,cufft,64,1.6446e-03,1.6622e-03
+dxacc,16384,ours,64,4.5708e-04,4.6164e-04
+dxinfo,32768,cuFFTDx 1.5.0, N 32768, EPT 32, FFTs per block 2, threads 1024 x 1, shared memory 131072 B
+dx,32768,2048,0,cufft,0.4392,1222.5,1995.0,1995.0
+dx,32768,2048,0,cufftdx,0.6289,853.6,1995.0,1995.0
+dx,32768,2048,0,ours,0.3068,1749.9,1995.0,2085.0
+dx,32768,2048,1,cufft,0.4402,1219.5,1980.0,1979.5
+dx,32768,2048,1,cufftdx,0.6300,852.2,1980.0,1980.0
+dx,32768,2048,1,ours,0.3060,1754.2,1980.0,2085.0
+dx,32768,2048,2,cufft,0.4391,1222.7,1995.0,1995.0
+dx,32768,2048,2,cufftdx,0.6290,853.5,1995.0,1995.0
+dx,32768,2048,2,ours,0.3066,1751.2,1995.0,2085.0
+dx,32768,2048,3,cufft,0.4399,1220.5,1980.0,1979.2
+dx,32768,2048,3,cufftdx,0.6305,851.5,1980.0,1980.0
+dx,32768,2048,3,ours,0.3156,1701.2,1980.0,1980.0
+dx,32768,2048,4,cufft,0.4400,1220.2,1980.0,1980.0
+dx,32768,2048,4,cufftdx,0.6306,851.4,1980.0,1980.0
+dx,32768,2048,4,ours,0.3073,1747.3,1980.0,2085.0
+dxacc,32768,cufftdx,64,4.0693e-03,4.0973e-03
+dxacc,32768,cufft,64,1.6971e-03,1.7103e-03
+dxacc,32768,ours,64,4.5479e-04,4.5921e-04
+PASS   : UnitTests::cufftdxCompare()
+struct,N,class,impl,rel_l2,max_err,floor_db,weak_err,nonfinite
+struct,16384,impulse,ours,2.410e-04,6.563e-04,-72.4,0.000e+00,0
+struct,16384,impulse,cufft,9.416e-04,2.551e-03,-60.5,0.000e+00,0
+struct,16384,impulse,cufftdx,2.790e-03,5.501e-03,-51.7,0.000e+00,0
+struct,16384,dc,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,tone,ours,3.134e-04,1.461e-04,-112.2,0.000e+00,0
+struct,16384,tone,cufft,1.637e-03,4.935e-04,-97.9,0.000e+00,0
+struct,16384,tone,cufftdx,3.808e-03,1.051e-03,-90.6,0.000e+00,0
+struct,16384,tone_off_bin,ours,4.631e-04,3.257e-04,-104.9,0.000e+00,0
+struct,16384,tone_off_bin,cufft,1.917e-03,7.252e-04,-92.6,0.000e+00,0
+struct,16384,tone_off_bin,cufftdx,3.907e-03,1.176e-03,-86.5,0.000e+00,0
+struct,16384,two_tones_40db,ours,2.501e-04,6.792e-05,-114.2,2.503e-04,0
+struct,16384,two_tones_40db,cufft,1.665e-03,4.075e-04,-97.7,6.676e-04,0
+struct,16384,two_tones_40db,cufftdx,3.838e-03,1.024e-03,-90.5,7.540e-04,0
+struct,16384,two_tones_60db,ours,2.419e-04,6.561e-05,-114.5,3.220e-04,0
+struct,16384,two_tones_60db,cufft,1.647e-03,4.153e-04,-97.8,4.993e-04,0
+struct,16384,two_tones_60db,cufftdx,3.835e-03,1.012e-03,-90.6,1.043e-03,0
+struct,16384,two_tones_80db,ours,2.377e-04,6.903e-05,-114.6,2.173e-04,0
+struct,16384,two_tones_80db,cufft,1.608e-03,4.032e-04,-98.0,7.354e-04,0
+struct,16384,two_tones_80db,cufftdx,3.828e-03,1.015e-03,-90.6,1.023e-03,0
+struct,16384,chirp,ours,3.636e-04,1.154e-03,-68.8,0.000e+00,0
+struct,16384,chirp,cufft,1.489e-03,5.797e-03,-56.5,0.000e+00,0
+struct,16384,chirp,cufftdx,4.186e-03,1.482e-02,-47.6,0.000e+00,0
+struct,16384,real,ours,4.562e-04,5.772e-04,-76.4,0.000e+00,0
+struct,16384,real,cufft,1.632e-03,2.016e-03,-65.4,0.000e+00,0
+struct,16384,real,cufftdx,4.243e-03,5.903e-03,-57.0,0.000e+00,0
+struct,16384,sparse8,ours,4.230e-04,4.109e-04,-100.6,0.000e+00,0
+struct,16384,sparse8,cufft,1.736e-03,8.639e-04,-88.3,0.000e+00,0
+struct,16384,sparse8,cufftdx,4.372e-03,2.085e-03,-80.3,0.000e+00,0
+struct,16384,tone_in_noise,ours,3.417e-04,1.142e-04,-111.5,0.000e+00,0
+struct,16384,tone_in_noise,cufft,1.657e-03,4.475e-04,-97.8,0.000e+00,0
+struct,16384,tone_in_noise,cufftdx,3.900e-03,1.017e-03,-90.4,0.000e+00,0
+struct,16384,random_2^-12,ours,4.588e-04,5.604e-04,-76.8,0.000e+00,0
+struct,16384,random_2^-12,cufft,1.645e-03,1.987e-03,-65.7,0.000e+00,0
+struct,16384,random_2^-12,cufftdx,4.252e-03,5.539e-03,-57.4,0.000e+00,0
+struct,16384,random_2^-6,ours,4.586e-04,5.552e-04,-76.8,0.000e+00,0
+struct,16384,random_2^-6,cufft,1.640e-03,1.889e-03,-65.7,0.000e+00,0
+struct,16384,random_2^-6,cufftdx,4.245e-03,5.440e-03,-57.4,0.000e+00,0
+struct,16384,random_2^0,ours,4.584e-04,5.552e-04,-76.8,0.000e+00,0
+struct,16384,random_2^0,cufft,1.640e-03,1.898e-03,-65.7,0.000e+00,0
+struct,16384,random_2^0,cufftdx,4.245e-03,5.440e-03,-57.4,0.000e+00,0
+struct,16384,random_2^2,ours,4.584e-04,5.552e-04,-76.8,0.000e+00,0
+struct,16384,random_2^2,cufft,1.640e-03,1.898e-03,-65.7,0.000e+00,0
+struct,16384,random_2^2,cufftdx,4.245e-03,5.440e-03,-57.4,0.000e+00,0
+struct,16384,dc_1,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc_1,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc_1,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc_2,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc_2,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc_2,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,16384,dc_4,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,16384,dc_4,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,16384,dc_4,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,32768,impulse,ours,2.718e-04,7.351e-04,-71.3,0.000e+00,0
+struct,32768,impulse,ours_two_pass,2.641e-04,7.048e-04,-71.6,0.000e+00,0
+struct,32768,impulse,cufft,8.401e-04,2.252e-03,-61.5,0.000e+00,0
+struct,32768,impulse,cufftdx,2.175e-03,4.803e-03,-53.7,0.000e+00,0
+struct,32768,dc,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,dc,ours_two_pass,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,dc,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,dc,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,tone,ours,3.114e-04,1.725e-04,-115.3,0.000e+00,0
+struct,32768,tone,ours_two_pass,3.521e-04,1.725e-04,-114.3,0.000e+00,0
+struct,32768,tone,cufft,1.647e-03,4.604e-04,-100.8,0.000e+00,0
+struct,32768,tone,cufftdx,3.704e-03,8.719e-04,-93.9,0.000e+00,0
+struct,32768,tone_off_bin,ours,4.832e-04,3.164e-04,-107.6,0.000e+00,0
+struct,32768,tone_off_bin,ours_two_pass,5.069e-04,3.652e-04,-107.1,0.000e+00,0
+struct,32768,tone_off_bin,cufft,1.918e-03,6.298e-04,-95.6,0.000e+00,0
+struct,32768,tone_off_bin,cufftdx,3.894e-03,1.164e-03,-89.5,0.000e+00,0
+struct,32768,two_tones_40db,ours,2.482e-04,7.701e-05,-117.3,2.537e-04,0
+struct,32768,two_tones_40db,ours_two_pass,3.128e-04,1.042e-04,-115.3,2.444e-04,0
+struct,32768,two_tones_40db,cufft,1.672e-03,4.184e-04,-100.7,5.302e-04,0
+struct,32768,two_tones_40db,cufftdx,3.762e-03,9.595e-04,-93.7,6.564e-04,0
+struct,32768,two_tones_60db,ours,2.469e-04,7.832e-05,-117.3,1.717e-04,0
+struct,32768,two_tones_60db,ours_two_pass,3.090e-04,1.044e-04,-115.4,2.223e-04,0
+struct,32768,two_tones_60db,cufft,1.694e-03,4.348e-04,-100.6,3.848e-04,0
+struct,32768,two_tones_60db,cufftdx,3.790e-03,9.622e-04,-93.7,8.749e-04,0
+struct,32768,two_tones_80db,ours,2.478e-04,7.362e-05,-117.3,2.583e-04,0
+struct,32768,two_tones_80db,ours_two_pass,3.081e-04,1.040e-04,-115.4,2.583e-04,0
+struct,32768,two_tones_80db,cufft,1.639e-03,4.179e-04,-100.9,3.212e-04,0
+struct,32768,two_tones_80db,cufftdx,3.743e-03,9.518e-04,-93.8,8.867e-04,0
+struct,32768,chirp,ours,3.963e-04,1.254e-03,-68.0,0.000e+00,0
+struct,32768,chirp,ours_two_pass,4.319e-04,1.432e-03,-67.3,0.000e+00,0
+struct,32768,chirp,cufft,1.535e-03,5.720e-03,-56.3,0.000e+00,0
+struct,32768,chirp,cufftdx,3.987e-03,1.194e-02,-48.0,0.000e+00,0
+struct,32768,real,ours,4.583e-04,6.229e-04,-76.4,0.000e+00,0
+struct,32768,real,ours_two_pass,5.010e-04,6.816e-04,-75.7,0.000e+00,0
+struct,32768,real,cufft,1.682e-03,2.017e-03,-65.2,0.000e+00,0
+struct,32768,real,cufftdx,4.068e-03,6.240e-03,-57.5,0.000e+00,0
+struct,32768,sparse8,ours,4.262e-04,4.079e-04,-103.5,0.000e+00,0
+struct,32768,sparse8,ours_two_pass,4.412e-04,3.525e-04,-103.2,0.000e+00,0
+struct,32768,sparse8,cufft,1.672e-03,8.645e-04,-91.7,0.000e+00,0
+struct,32768,sparse8,cufftdx,4.430e-03,1.556e-03,-83.2,0.000e+00,0
+struct,32768,tone_in_noise,ours,3.252e-04,9.541e-05,-114.9,0.000e+00,0
+struct,32768,tone_in_noise,ours_two_pass,3.677e-04,1.456e-04,-113.8,0.000e+00,0
+struct,32768,tone_in_noise,cufft,1.794e-03,4.318e-04,-100.1,0.000e+00,0
+struct,32768,tone_in_noise,cufftdx,3.779e-03,9.813e-04,-93.7,0.000e+00,0
+struct,32768,random_2^-12,ours,4.553e-04,5.387e-04,-77.3,0.000e+00,0
+struct,32768,random_2^-12,ours_two_pass,5.027e-04,6.543e-04,-76.5,0.000e+00,0
+struct,32768,random_2^-12,cufft,1.695e-03,2.117e-03,-66.0,0.000e+00,0
+struct,32768,random_2^-12,cufftdx,4.068e-03,5.671e-03,-58.4,0.000e+00,0
+struct,32768,random_2^-6,ours,4.543e-04,5.844e-04,-77.3,0.000e+00,0
+struct,32768,random_2^-6,ours_two_pass,5.012e-04,6.548e-04,-76.5,0.000e+00,0
+struct,32768,random_2^-6,cufft,1.692e-03,1.974e-03,-66.0,0.000e+00,0
+struct,32768,random_2^-6,cufftdx,4.067e-03,5.609e-03,-58.4,0.000e+00,0
+struct,32768,random_2^0,ours,4.542e-04,5.844e-04,-77.3,0.000e+00,0
+struct,32768,random_2^0,ours_two_pass,5.012e-04,6.548e-04,-76.5,0.000e+00,0
+struct,32768,random_2^0,cufft,1.692e-03,1.974e-03,-66.0,0.000e+00,0
+struct,32768,random_2^0,cufftdx,4.067e-03,5.609e-03,-58.4,0.000e+00,0
+struct,32768,random_2^2,ours,4.542e-04,5.844e-04,-77.3,0.000e+00,0
+struct,32768,random_2^2,ours_two_pass,5.012e-04,6.548e-04,-76.5,0.000e+00,0
+struct,32768,random_2^2,cufft,1.692e-03,1.974e-03,-66.0,0.000e+00,0
+struct,32768,random_2^2,cufftdx,4.067e-03,5.609e-03,-58.4,0.000e+00,0
+struct,32768,dc_1,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,dc_1,ours_two_pass,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,dc_1,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,dc_1,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,32768,dc_2,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,32768,dc_2,ours_two_pass,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,32768,dc_2,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,32768,dc_2,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,32768,dc_4,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,32768,dc_4,ours_two_pass,0.000e+00,0.000e+00,-400.0,0.000e+00,16
+struct,32768,dc_4,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,16
+struct,32768,dc_4,cufftdx,0.000e+00,0.000e+00,-400.0,0.000e+00,16
+struct,65536,impulse,ours,2.976e-04,8.556e-04,-70.5,0.000e+00,0
+struct,65536,impulse,cufft,9.599e-04,2.676e-03,-60.4,0.000e+00,0
+struct,65536,dc,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,65536,dc,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,0
+struct,65536,tone,ours,3.537e-04,1.363e-04,-117.2,0.000e+00,0
+struct,65536,tone,cufft,1.810e-03,4.904e-04,-103.1,0.000e+00,0
+struct,65536,tone_off_bin,ours,4.807e-04,2.430e-04,-110.6,0.000e+00,0
+struct,65536,tone_off_bin,cufft,1.934e-03,4.919e-04,-98.5,0.000e+00,0
+struct,65536,two_tones_40db,ours,3.245e-04,9.932e-05,-117.9,1.430e-04,0
+struct,65536,two_tones_40db,cufft,1.768e-03,3.720e-04,-103.2,4.568e-04,0
+struct,65536,two_tones_60db,ours,3.224e-04,1.001e-04,-118.0,1.899e-04,0
+struct,65536,two_tones_60db,cufft,1.773e-03,3.795e-04,-103.2,3.839e-04,0
+struct,65536,two_tones_80db,ours,3.239e-04,9.980e-05,-118.0,2.260e-04,0
+struct,65536,two_tones_80db,cufft,1.741e-03,3.795e-04,-103.4,4.219e-04,0
+struct,65536,chirp,ours,4.118e-04,1.308e-03,-67.7,0.000e+00,0
+struct,65536,chirp,cufft,1.597e-03,6.423e-03,-55.9,0.000e+00,0
+struct,65536,real,ours,5.001e-04,6.470e-04,-76.3,0.000e+00,0
+struct,65536,real,cufft,1.778e-03,2.108e-03,-65.2,0.000e+00,0
+struct,65536,sparse8,ours,4.587e-04,4.205e-04,-105.9,0.000e+00,0
+struct,65536,sparse8,cufft,1.859e-03,9.036e-04,-93.7,0.000e+00,0
+struct,65536,tone_in_noise,ours,3.534e-04,1.071e-04,-117.2,0.000e+00,0
+struct,65536,tone_in_noise,cufft,1.798e-03,4.286e-04,-103.1,0.000e+00,0
+struct,65536,random_2^-12,ours,5.027e-04,6.127e-04,-76.6,0.000e+00,0
+struct,65536,random_2^-12,cufft,1.793e-03,2.051e-03,-65.6,0.000e+00,0
+struct,65536,random_2^-6,ours,5.028e-04,6.351e-04,-76.6,0.000e+00,0
+struct,65536,random_2^-6,cufft,1.791e-03,2.085e-03,-65.6,0.000e+00,0
+struct,65536,random_2^0,ours,5.028e-04,6.351e-04,-76.6,0.000e+00,0
+struct,65536,random_2^0,cufft,1.791e-03,2.085e-03,-65.6,0.000e+00,0
+struct,65536,random_2^2,ours,5.028e-04,6.351e-04,-76.6,0.000e+00,0
+struct,65536,random_2^2,cufft,1.791e-03,2.085e-03,-65.6,0.000e+00,0
+struct,65536,dc_1,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,65536,dc_1,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,65536,dc_2,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,8
+struct,65536,dc_2,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,16
+struct,65536,dc_4,ours,0.000e+00,0.000e+00,-400.0,0.000e+00,32
+struct,65536,dc_4,cufft,0.000e+00,0.000e+00,-400.0,0.000e+00,32
+PASS   : UnitTests::fftStructured()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 296340ms
+********* Finished testing of UnitTests *********
+--- exit code 0

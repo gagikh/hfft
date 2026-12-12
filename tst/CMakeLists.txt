@@ -74,6 +74,18 @@ foreach (FILE_NAME ${ALL_SOURCES})
         target_link_libraries(${TARGET_NAME} CUDA::cuda_driver CUDA::nvrtc)
     endif()
 
+    if(HFFT_CUFFTDX AND TEST_NAME STREQUAL "unit_tests")
+        # cuFFTDx: header only; its kernels live in dx/cufftdx_runner.cu (nvcc, C++17)
+        if(NOT EXISTS "${MATHDX_INCLUDE}/cufftdx.hpp")
+            message(FATAL_ERROR "HFFT_CUFFTDX: no cufftdx.hpp in MATHDX_INCLUDE='${MATHDX_INCLUDE}'")
+        endif()
+        target_sources(${TARGET_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/dx/cufftdx_runner.cu)
+        set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/dx/cufftdx_runner.cu PROPERTIES
+            COMPILE_OPTIONS "-std=c++17;-DCUFFTDX_DISABLE_CUTLASS_DEPENDENCY;-DCUFFTDX_IGNORE_DEPRECATED_COMPILER")
+        target_include_directories(${TARGET_NAME} PRIVATE ${MATHDX_INCLUDE})
+        target_compile_definitions(${TARGET_NAME} PRIVATE HFFT_CUFFTDX=1)
+    endif()
+
     if (NOT TEST_NAME IN_LIST NOT_A_TEST)
         add_test(
             NAME ${TARGET_NAME}

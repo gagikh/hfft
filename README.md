@@ -51,12 +51,14 @@ cmake -DCMAKE_BUILD_TYPE=Release -DCUDA_ARCH=90a-real ..
 make -j
 ```
 
-The library needs only CUDA 12.8 or later and CMake 3.17 or later; `CUDA_ARCH` must include `90a`
+The library needs only the CUDA runtime and CMake 3.17 or later; it is built and tested with CUDA 13.1
+(older toolkits are untested); `CUDA_ARCH` must include `90a`
 for the kernels (without it they compile to stubs and `available()` says so). The example needs
 cuFFT (part of the toolkit). The tests need Qt 5 (Core, Test); turn them off with
 `-DHFFT_BUILD_TESTS=OFF` to build only the library and `bin/hfft_example`. Other options:
 `PRODUCTION_CODE`, `USE_NVTX`, `HFFT_SETMAXNREG`, `HFFT_VKFFT` (adds the VkFFT comparison to the
-tests; see below). Each `tst/*.cpp` builds one executable `bin/test_<name>`:
+tests; see below), `HFFT_CUFFTDX` (adds the cuFFTDx comparison; see below). Each `tst/*.cpp`
+builds one executable `bin/test_<name>`:
 
 ```bash
 bin/test_unit_tests                  # all tests (probes, kernels against cuFFT Z2Z)
@@ -64,6 +66,9 @@ bin/test_unit_tests fft16kForward    # one test
 bin/test_unit_tests fftCompare       # hfft vs cuFFT, alternating, with GPU cool-down
 bin/test_unit_tests fftBatchSweep    # the same over batch sizes (2^22 .. 2^28 points per call)
 bin/test_unit_tests vkfftCompare     # cuFFT, VkFFT and hfft alternating (HFFT_VKFFT builds)
+bin/test_unit_tests cufftdxCompare   # cuFFT, cuFFTDx and hfft, 256 .. 32768 points (HFFT_CUFFTDX builds)
+bin/test_unit_tests fftStructured    # errors on impulses, tones, chirps, ... against cuFFT Z2Z
+bin/test_unit_tests fft32kTwoPass    # 32K in two passes (fft32k2_t) against the cluster kernel
 bin/test_benchmark --results=DIR     # cuFFT baseline over sizes
 bin/hfft_example                     # stand-alone check and throughput
 ```
@@ -71,6 +76,11 @@ bin/hfft_example                     # stand-alone check and throughput
 `-DHFFT_VKFFT=ON` fetches VkFFT at a fixed commit (or uses `-DVKFFT_DIR=<checkout>`). VkFFT compiles
 its kernels at run time with NVRTC and includes `<root>/include/cuda_fp16.h`; on a machine without
 the CUDA toolkit, copy the toolkit's `include` folder there and set `-DVKFFT_CUDA_ROOT=<root>`.
+
+`-DHFFT_CUFFTDX=ON -DMATHDX_INCLUDE=<dir>` builds cuFFTDx (header only) into the tests; `<dir>` holds
+`cufftdx.hpp`, e.g. `pip install nvidia-mathdx` and `<site-packages>/nvidia/mathdx/include`.
+`fftAblation` times the 16K kernel against cuFFT in builds with `-DCMAKE_CUDA_FLAGS=-DHFFT_ABLATION=v`
+(v = 1 .. 5, see `src/fft16k_wgmma.cu`; for the measurement only).
 
 `sh/remote_run.sh` builds on a build machine and submits to a Slurm cluster; set `BUILD_HOST` and
 `CLUSTER` first (see `sh/cluster/README.md`).

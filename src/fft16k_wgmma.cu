@@ -58,6 +58,19 @@
 #include <string>
 #endif
 
+/// Ablation builds for the review (tst: fftAblation in a build with -DHFFT_ABLATION=v), all but 0
+/// for the measurement only: 0 the kernel; 1 a ring of one slot (the next load waits for the store,
+/// nothing overlaps the stages); 2 the slot released after stage 2 instead of after the front; 3 not
+/// persistent (one CTA per signal); 4 stage 2 writes the slot in natural order and a 3-dim TMA box
+/// stores it (instead of the store order and the 5-dim box); 5 the front's twiddles by __sincosf
+/// for every element instead of the recurrences
+#ifndef HFFT_ABLATION
+#define HFFT_ABLATION 0
+#endif
+#if 4 == HFFT_ABLATION
+#define HFFT_STAGE2_NATURAL 1
+#endif
+
 #include "fft_common.cuh"
 
 namespace HFFT {
@@ -72,6 +85,12 @@ constexpr int B_OFFSET = 3 * BYTES;
 constexpr int BAR_OFFSET = B_OFFSET + 4096;
 constexpr int SMEM_BYTES = BAR_OFFSET + 64 + SWIZZLE_ATOM_BYTES; ///< + slack for the 1024 B alignment
 constexpr int PHASES = 16;                                       ///< clock stamps per signal (timing runs)
+
+/// The front's cost study (paper, Section 5.1; tst: fft16kPhases in a build with -DHFFT_FRONT_VARIANT=v):
+/// 0 the front, 1 without the twiddles (wrong results), 2 loads, conversions and stores only (wrong results)
+#ifndef HFFT_FRONT_VARIANT
+#define HFFT_FRONT_VARIANT 0
+#endif
 
 #if HFFT_DEVICE_CODE
 
@@ -122,14 +141,27 @@ __device__ __forceinline__ void radix4(const uint8_t *slot, uint32_t work_addr, 
             }
             // y[r] = sum x[n3] (-i)^(n3 r)
             cf_t y[4];
+#if 2 == HFFT_FRONT_VARIANT
+            for (auto r = 0; r < 4; ++r) {
+                y[r] = {xr[r], xi[r]};
+            }
+#else
             y[0] = {xr[0] + xr[1] + xr[2] + xr[3], xi[0] + xi[1] + xi[2] + xi[3]};
             y[1] = {xr[0] + xi[1] - xr[2] - xi[3], xi[0] - xr[1] - xi[2] + xr[3]};
             y[2] = {xr[0] - xr[1] + xr[2] - xr[3], xi[0] - xi[1] + xi[2] - xi[3]};
             y[3] = {xr[0] - xi[1] - xr[2] + xi[3], xi[0] + xr[1] - xi[2] - xr[3]};
+#endif
+#if 0 == HFFT_FRONT_VARIANT && 5 == HFFT_ABLATION
+            const auto n = (ctid << 2) | (j << 10) | e; // n': a sine / cosine for every W^(n' r)
+            y[1] = mul(y[1], twiddle<14>(n));
+            y[2] = mul(y[2], twiddle<14>(2 * n));
+            y[3] = mul(y[3], twiddle<14>(3 * n));
+#elif 0 == HFFT_FRONT_VARIANT
             const auto w2 = mul(w1, w1); // recurrence over r: W^(2 n') = W^n' . W^n'
             y[1] = mul(y[1], w1);        // apply W^n'
             y[2] = mul(y[2], w2);        // apply W^(2 n')
             y[3] = mul(y[3], mul(w2, w1)); // recurrence: W^(3 n') = W^(2 n') . W^n', applied
+#endif
             // r = 0 .. 3 are m0, m1 of layout 0: 8 contiguous bytes per plane
             const auto at = work_addr + (store_base ^ radix4_store(0, j, e));
             st_shared_v2(at, pack_half2(y[0].re, y[1].re), pack_half2(y[2].re, y[3].re));
@@ -143,6 +175,16 @@ __device__ __forceinline__ void radix4(const uint8_t *slot, uint32_t work_addr, 
         }
     }
 }
+
+#if 4 == HFFT_ABLATION
+__device__ __forceinline__ void tma_store_3d(const CUtensorMap *map, const void *src, int c0, int c1, int c2)
+{
+    asm volatile("cp.async.bulk.tensor.3d.global.shared::cta.bulk_group"
+                 " [%0, {%1, %2, %3}], [%4];" ::"l"(reinterpret_cast<uint64_t>(map)),
+                 "r"(c0), "r"(c1), "r"(c2), "r"(smem_u32(src))
+                 : "memory");
+}
+#endif
 
 #endif // HFFT_DEVICE_CODE
 
@@ -181,8 +223,14 @@ extern "C" __global__ void __launch_bounds__(THREADS, 1)
                 if (signal >= batch) {
                     break;
                 }
-                const auto s = i & 1;
-                mbar_wait(&empty[s], ((i >> 1) & 1) ^ 1); // the first use of a slot passes at once
+#if 1 == HFFT_ABLATION
+                const auto s = 0;   // one slot: use i of it
+                const auto use = i;
+#else
+                const auto s = i & 1; // use i / 2 of slot s
+                const auto use = i >> 1;
+#endif
+                mbar_wait(&empty[s], (use & 1) ^ 1); // the first use of a slot passes at once
                 mbar_arrive_expect_tx(&full[s], BYTES);
                 tma_load_3d(smem + RING + s * BYTES, &map_in, &full[s], 0, 0, signal << 1);
             }
@@ -212,7 +260,13 @@ extern "C" __global__ void __launch_bounds__(THREADS, 1)
         if (signal >= batch) {
             break;
         }
+#if 1 == HFFT_ABLATION
+        const auto s = 0;
+        const auto use = i;
+#else
         const auto s = i & 1;
+        const auto use = i >> 1;
+#endif
         auto *slot = smem + RING + s * BYTES;
         auto *stamps = nullptr != timing && 0 == ctid ? timing + size_t(signal) * PHASES : nullptr;
         const auto stamp = [stamps](int phase) {
@@ -221,15 +275,17 @@ extern "C" __global__ void __launch_bounds__(THREADS, 1)
             }
         };
         stamp(0);
-        mbar_wait(&full[s], (i >> 1) & 1);
+        mbar_wait(&full[s], use & 1);
         stamp(1);
 
         radix4(slot, work_addr, ctid);
         stamp(2);
+#if 1 != HFFT_ABLATION && 2 != HFFT_ABLATION
         if (0 == ctid && 0 < i) {
             bulk_wait_read<0>();    // the store of signal i - 1 has read slot s ^ 1
             mbar_arrive(&empty[s ^ 1]); // the producer may load signal i + 1 there
         }
+#endif
         fence_proxy_async();
         consumer_sync();
         stamp(3);
@@ -279,8 +335,22 @@ extern "C" __global__ void __launch_bounds__(THREADS, 1)
         consumer_sync();
         stamp(15);
         if (0 == ctid) {
+#if 2 == HFFT_ABLATION
+            if (0 < i) {
+                bulk_wait_read<0>();    // late: the store of signal i - 1 has read slot s ^ 1
+                mbar_arrive(&empty[s ^ 1]);
+            }
+#endif
+#if 4 == HFFT_ABLATION
+            tma_store_3d(&map_out, slot, 0, 0, signal << 1);
+#else
             tma_store_5d(&map_out, slot, 0, 0, 0, 0, signal << 1);
+#endif
             bulk_commit();
+#if 1 == HFFT_ABLATION
+            bulk_wait_read<0>();    // one slot: the next load waits until this store has read it
+            mbar_arrive(&empty[0]);
+#endif
         }
     }
     if (0 == ctid) {
@@ -305,6 +375,9 @@ CUtensorMap map_in(const half2 *in, int batch)
 /// The store box (include/probe_tma.hpp): 5 dims, store order -> natural order
 CUtensorMap map_out(const half2 *out, int batch)
 {
+#if 4 == HFFT_ABLATION
+    return map_in(out, batch); // natural order in the slot: the load box
+#endif
     const uint64_t dims[5] = {32, 4, 32, 2, 2 * uint64_t(batch)};
     const uint64_t strides[4] = {8192, 256, 128, 32768};
     const uint32_t box[5] = {32, 4, 32, 2, 2};
@@ -336,7 +409,12 @@ void launch(const half2 *in, half2 *out, int batch, int stop, uint8_t *dump, lon
     if (0 == batch) {
         return;
     }
+#if 3 == HFFT_ABLATION
+    prepare();
+    const auto grid = batch; // not persistent: one CTA per signal
+#else
     const auto grid = std::min(batch, prepare());
+#endif
     hfft_fft16k_kernel<<<grid, THREADS, SMEM_BYTES, stream>>>(map_in(in, batch), map_out(out, batch), batch, stop,
                                                               dump, timing);
     CUDA_CHECK(cudaGetLastError());

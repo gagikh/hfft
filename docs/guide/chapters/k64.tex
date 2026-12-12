@@ -49,7 +49,10 @@ buffer), and the three stages exactly as in the 16384-point kernel. Stage 2 writ
 \code{scratch[w]} with the 16384-point store map.
 
 Each SM takes in 256\,KB per item to use 64\,KB; that intake, about 35\Bpc from L2, is what limits
-pass 1 (the front takes 7300 of 16\,000 cycles per item).
+pass 1 (the front takes 7300 of 16\,000 cycles per item). It is not a limit of one SM:
+\code{intakeProbe} (\file{include/probe\_intake.hpp}) gets 102\Bpc into one SM alone with the same
+TMA box and ring, but 30\Bpc per SM when all 132 load from L2 at once (7.7\,TB/s in all). Pass 1
+runs at the limit of the path from L2 to all SMs together.
 
 \section{Pass 2}
 A plain grid-stride kernel, 256 threads per block. Thread $t$: signal $t \gg 12$, $k' = 4(t \bmod 4096)

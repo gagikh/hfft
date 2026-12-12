@@ -10,6 +10,9 @@
 \usepackage{booktabs}
 \usepackage{xspace}
 \usepackage[hidelinks]{hyperref}
+\usepackage{authblk}
+\renewcommand\Affilfont{\small}
+\renewcommand\Authands{ and }
 
 \renewcommand{\topfraction}{0.9}
 \renewcommand{\dbltopfraction}{0.9}
@@ -18,14 +21,19 @@
 \renewcommand{\dblfloatpagefraction}{0.75}
 
 \newcommand{\cufft}{cuFFT\xspace}
+\newcommand{\cufftdx}{cuFFTDx\xspace}
 \newcommand{\cfhalf}{\texttt{CUDA\_C\_16F}\xspace}
 \newcommand{\wgmma}{\texttt{wgmma}\xspace}
 \newcommand{\Bpc}{\,B/clock\xspace}
 
 \title{Half-Precision FFTs as Tensor-Core GEMMs on Hopper:\\
   Radix-16 Stages with \texttt{wgmma}, TMA and Thread-Block Clusters}
-% TODO(Gagik): authors and affiliations.
-\author{}
+\author[1]{Gagik Hakobyan\thanks{Corresponding author: \href{mailto:gagik.hakobyan@ysu.am}{gagik.hakobyan@ysu.am}}}
+\author[2]{Sevak Sargsyan\thanks{\href{mailto:sevak.sargsyan@rau.am}{sevak.sargsyan@rau.am}}}
+\author[1,3]{Vahe Sargsyan\thanks{\href{mailto:vahesargsyan@ysu.am}{vahesargsyan@ysu.am}}}
+\affil[1]{Yerevan State University, Yerevan, Armenia}
+\affil[2]{Russian-Armenian University, Institute of Mathematics, Physics and High Technologies, Yerevan, Armenia}
+\affil[3]{Institute for Informatics and Automation Problems, Yerevan, Armenia}
 \date{}
 
 \begin{document}

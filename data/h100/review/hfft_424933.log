@@ -1,0 +1,46 @@
+node: gpu05
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+--- ./test_unit_tests_v6 intakeProbe
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+intake,ctas,footprint_mb,slots,bytes_per_clock,gbps
+intake,1,16,1,51.69,101.5
+intake,1,16,2,101.92,197.4
+intake,1,16,3,105.77,204.5
+intake,2,16,2,101.53,392.5
+intake,4,16,2,101.48,783.3
+intake,8,16,2,68.15,1063.5
+intake,16,16,2,60.40,1885.1
+intake,33,16,2,54.32,2956.0
+intake,66,16,2,50.80,5892.9
+intake,99,16,2,41.35,6760.2
+intake,132,16,1,28.43,7249.4
+intake,132,16,2,29.70,7734.2
+intake,132,16,3,29.63,7716.6
+intake,1,4096,1,41.36,81.4
+intake,1,4096,2,76.05,147.9
+intake,1,4096,3,102.51,196.3
+intake,2,4096,2,66.11,258.0
+intake,4,4096,2,62.25,482.8
+intake,8,4096,2,52.50,807.0
+intake,16,4096,2,45.98,1426.3
+intake,33,4096,2,38.42,2424.7
+intake,66,4096,2,21.28,2546.7
+intake,99,4096,2,14.88,2611.6
+intake,132,4096,1,10.38,2693.9
+intake,132,4096,2,10.37,2706.4
+intake,132,4096,3,10.36,2708.5
+PASS   : UnitTests::intakeProbe()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 506ms
+********* Finished testing of UnitTests *********
+--- exit code 0

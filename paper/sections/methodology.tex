@@ -4,7 +4,8 @@
 All measurements ran on the YSU GPU cluster (Yerevan State University), on nodes with eight NVIDIA H100
 80\,GB HBM3 GPUs each (SXM, 132 SMs, 50\,MiB L2, DRAM peak 3352\,GB/s), two 56-core host CPUs and
 2\,TB of memory. A job gets one GPU through Slurm; the other GPUs of the node may run other users'
-jobs at the same time. CUDA runtime and \cufft 13.1, drivers 580.105 and 590.48 (the nodes
+jobs at the same time. CUDA 13.1 (\texttt{nvcc}, runtime and \cufft 12.1.0, the \cufft release that
+ships with CUDA 13.1; \cufft has its own version numbers), drivers 580.105 and 590.48 (the nodes
 differed). The kernels are compiled for \texttt{sm\_90a} on a separate build machine and copied to
 the cluster. The jobs ran on four different nodes (Section~\ref{sec:results}).
 
@@ -37,6 +38,12 @@ less than a GEMM's does.
 \cufft (above) and VkFFT~\cite{tolmachev2023vkfft} (commit \texttt{066a17c}, its CUDA backend,
 \texttt{halfPrecision}: half storage and single-precision arithmetic, out of place) on the same data
 and batches. VkFFT compiles its kernels with NVRTC when the plan is made, before the timing.
+\cufftdx~\cite{cufftdx} (1.5.0, from MathDx 25.6.0) is \cufft's device API: one thread block
+computes whole FFTs in registers and shared memory, so it runs up to the 32768 points one block can
+hold, in half precision as \texttt{complex<\_\_half2>}, two signals per thread. We use it as its
+documentation does (\texttt{Block}, \texttt{SM<900>}, the suggested elements per thread and FFTs per
+block), with one kernel that loads a pair of signals, calls \texttt{execute} and stores the result,
+and with the same data, batches ($2^{26}$ points) and alternation as \cufft (\texttt{cufftdxCompare}).
 
 \paragraph{Batch sweep.}
 \texttt{fftBatchSweep} applies the same protocol, with three rounds, to every power-of-two batch from
@@ -67,10 +74,16 @@ reference is \cufft's double-precision transform (Z2Z) of the same inputs, and t
 relative $L_2$ norm $\lVert X - X_{\text{ref}}\rVert_2 / \lVert X_{\text{ref}}\rVert_2$ per signal,
 over 256 signals per size and implementation (\texttt{fftAccuracy}); we report the median and the
 largest. For reference, rounding the exact result to half gives
-$2.1\times10^{-4}$.
+$2.1\times10^{-4}$. \texttt{fftStructured} repeats the comparison on signals that are not noise
+(eight per class and size): impulses, a DC level, a tone on and off a bin, two tones 40, 60 and
+80\,dB apart (with the error at the weak tone's bin), a chirp, real signals, eight sparse tones, a
+tone in noise, uniform noise from $2^{-12}$ to $2^{2}$, and DC levels whose sum exceeds the half range.
 
 \paragraph{Clock stamps.}
 For the phase tables and timelines one consumer thread writes \texttt{clock64()} at every phase
 boundary of every signal; we report the median over all signals of each phase's cycles. The stamps
 change the schedule slightly (they are ordered with the code around them), so the phase tables
-explain the time, while the throughput is always measured without them.
+explain the time, while the throughput is always measured without them. Their cost is below the
+noise of a run: with and without stamps, alternating as in fftCompare (three rounds each, job 424919),
+the medians are 2550 and 2547\,GB/s at 16384 points, 1719 and 1688 at 32768 (whose rounds are
+bimodal, Section~\ref{sec:results}) and 1144 and 1142 at 65536.

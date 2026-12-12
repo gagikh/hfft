@@ -25,7 +25,8 @@ tensor cores --- is not what limits either. Our contributions:
   \cufft, measured with a protocol that controls for the unlocked GPU clock over seven jobs on four
   nodes (Sections~\ref{sec:method} and~\ref{sec:results});
 \item measured negative results and H100 probes (Section~\ref{sec:negative}): the cluster network
-  carries about 19\Bpc per SM, a TMA store of 16\,B rows runs at a quarter of the contiguous rate,
+  carries about 19\Bpc per SM, an SM alone takes in about 100\Bpc from L2 but only 30 when all SMs
+  load at once, a TMA store of 16\,B rows runs at a quarter of the contiguous rate,
   and for the 65536-point front neither TMA multicast nor an exchange in a cluster beats reading the
   data four times from L2;
 \item a way of working that we found essential: every kernel is first a Python model of its index

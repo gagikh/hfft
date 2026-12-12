@@ -31,6 +31,9 @@ test & what it checks \\
 \code{vkfftCompare} & \cufft, VkFFT and ours alternating (\code{HFFT\_VKFFT} builds; \code{vk,} lines). \\
 \code{fftAccuracy} & the relative error of ours, \cufft (and VkFFT) on 256 signals per size: median and largest (\code{acc,} lines). \\
 \code{forwardArgs} & \code{forward()} rejects a negative batch, misaligned and overlapping arrays. \\
+\code{intakeProbe} & TMA loads of the 64\,KB box into 1 to 132 SMs, rings of 1--3 slots, from L2 (16\,MB) and DRAM (4\,GB): bytes per SM clock and GB/s (\code{intake,} lines). \\
+\code{fftStampCost} & the plain call against the one with clock stamps, alternating, three rounds per size (\code{stamps,} lines). \\
+\code{fftSmallBatch} & ours against \cufft for batches of 1 to 528 signals, three rounds (\code{small,} lines; needs the raised \code{QTEST\_FUNCTION\_TIMEOUT}). \\
 \bottomrule
 \end{longtable}
 

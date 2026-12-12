@@ -122,6 +122,19 @@ $m_0, m_1$. Twiddles: one \code{twiddle<14>()} per thread for the first $n'$, th
 $e$ (times $W^1$), $j$ (times $W^{1024}$) and $r$ ($W^{2n'} = W^{n'}W^{n'}$). The code comments name
 each recurrence.
 
+\paragraph{What the front costs.} The front is the longest phase (about 2840 cycles). The macro
+\code{HFFT\_FRONT\_VARIANT} (default 0) builds two variants for measuring it, both with wrong
+results: 1 leaves out the twiddles, 2 all arithmetic (only loads, conversions and stores). Build
+them in their own build folders with \code{-DCMAKE\_CUDA\_FLAGS=-DHFFT\_FRONT\_VARIANT=1} and run
+\code{fft16kPhases}. On one node (jobs 424934, 424935, \file{data/h100/review/}) the front takes
+2844, 1937 and 1369 cycles; the twiddles cost about 900, the butterflies hide, and without any
+arithmetic the consumer barrier still releases only after about 2300 cycles: the front's 128\,KB of
+shared-memory traffic overlaps the TMA store of the previous signal (another 64\,KB). A whole signal
+gets only 410 cycles faster without the twiddles (median; 90 by the mean): the time moves into
+waits for the next load. Note that every build folder writes its libraries into the same
+\file{lib/Release} of the source tree: build the variants one after another and copy each binary
+before building the next, or a later link picks up another variant's library.
+
 \section{Host side}
 \paragraph{Tensor maps.} The load map views the input as 128\,B lines: dimensions
 $\{32, 256, 2\cdot\text{batch}\}$ (elements of 4\,B per line, lines per half-signal, half-signals),

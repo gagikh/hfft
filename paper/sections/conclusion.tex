@@ -5,6 +5,8 @@ transforms a 16384-point half-precision signal with one read and one write of gl
 2.6\,TB/s (2.8\,TB/s with large batches), $1.92\times$ \cufft, and a thread block cluster of two (two SMs) does 32768 points at $1.42\times$; two passes do
 65536 points at $1.16\times$, and all three are 1.2--$1.8\times$ as fast as VkFFT. All three are about $3.6\times$ as accurate as \cufft;
 VkFFT, which keeps its intermediates in single precision, is more accurate still, at the cost of speed. What limits
-the larger sizes is not arithmetic, DRAM or L2, but how fast data enter an SM, and the measured
+the larger sizes is not arithmetic or DRAM but how fast data reach the SMs --- about 30\Bpc per SM
+from L2 when all SMs load at once, a third of what one SM alone takes in, and 19\Bpc from a peer in
+a cluster --- and the measured
 alternatives --- multicast, all-to-all exchanges, overlapped transfers --- show that on the H100
 the cluster network is the narrower path.

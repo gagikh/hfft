@@ -70,6 +70,10 @@ set(VKFFT_DIR "" CACHE PATH "A VkFFT checkout (empty: fetch it)")
 # VkFFT compiles its kernels at run time with NVRTC and #includes <ROOT/include/cuda_fp16.h>: the CUDA
 # toolkit root on the machine that RUNS the test (copy the include folder there if it has no toolkit)
 set(VKFFT_CUDA_ROOT "" CACHE PATH "CUDA toolkit root for VkFFT's run-time includes (empty: this toolkit)")
+# cuFFTDx (MathDx, header only) as a third baseline in the tests (cufftdxCompare): MATHDX_INCLUDE is the
+# folder that holds cufftdx.hpp (pip install nvidia-mathdx: <site-packages>/nvidia/mathdx/include)
+option(HFFT_CUFFTDX "Build the cuFFTDx comparison into test_unit_tests" OFF)
+set(MATHDX_INCLUDE "" CACHE PATH "MathDx include folder (contains cufftdx.hpp)")
 
 # Production builds: force the options that must not differ from the benchmarked configuration
 macro(hfft_production_force var value reason)

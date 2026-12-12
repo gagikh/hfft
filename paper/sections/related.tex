@@ -33,7 +33,11 @@ VkFFT~\cite{tolmachev2023vkfft} generates FFT kernels at run time for Vulkan, CU
 other backends and is often faster than vendor libraries. In half precision it stores data in half
 and computes in single precision on the CUDA cores, without tensor cores. We measured it on the same
 GPU and data (Section~\ref{sec:results}): it is faster than \cufft at 16384 points and slower at
-32768 and 65536, and more accurate than both \cufft and our kernels.
+32768 and 65536, and more accurate than both \cufft and our kernels. \cufftdx~\cite{cufftdx}, the
+device API of \cufft, lets a kernel compute whole FFTs in one thread block, up to
+32768 points in half precision; it is meant to be fused with other work. As a stand-alone batched
+transform it runs at copy speed up to 4096 points and is $0.78\times$ and $0.49\times$ as fast as
+ours at 16384 and 32768 points (Section~\ref{sec:results}).
 
 \paragraph{FFTs inside larger kernels.}
 FlashFFTConv~\cite{fu2024flashfftconv} computes long convolutions for sequence models with a
@@ -51,13 +55,20 @@ H100 PCIe with a batched FFT case study, 2.1 times faster at 32768 points than a
 exchanges through global memory and slower at small sizes. Their microbenchmarks agree with ours
 (Section~\ref{sec:negative}): pushing data into the consumer's shared memory is the fast pattern,
 and a cluster barrier costs about a thousand cycles. Luo et al.~\cite{luo2024} measure distributed
-shared memory among other Hopper features. Neither cluster FFT uses tensor cores.
+shared memory among other Hopper features: about 3.3\,TB/s for a whole H800 in clusters of two and
+2.65\,TB/s in clusters of four. Spread over its 132 SMs at 1.98\,GHz that is about 13\,B/clock per
+SM, the same order as the 19\Bpc of our probe, and the fall with the cluster size matches our
+all-to-all exchange in clusters of four (Section~\ref{sec:negative}). Neither cluster FFT uses tensor cores.
 
 \paragraph{Memory-bound kernels and other FFTs.}
 Zhang et al.~\cite{zhang2025tc} bound the gain of tensor cores over CUDA cores in memory-bound
 double-precision kernels at $1.33\times$. Our gain over \cufft half does not contradict this: it comes
 from transforming 16384 and 32768 points in one pass over global memory where \cufft half needs two
 or three kernels, and the tensor cores make the on-chip arithmetic cheap enough not to limit that
-pass. TurboFFT~\cite{wu2025turbofft} beats \cufft by 40--200\,\% at $2^{14}$ points in single and
+pass. Bergach~\cite{bergach2026m6} reaches the opposite conclusion for the GPU of the Apple M6: its
+matrix units do not speed up FFTs, because the matrix form adds about as much arithmetic as the
+units save, in a transform limited by data movement. On the H100 the extra arithmetic of the $32\times32$ real DFT matrix
+costs little: the three \wgmma phases take 2831 of the 10\,450 cycles of a 16384-point signal, and
+the kernel reaches 93\,\% of a device-to-device copy (Section~\ref{sec:discussion}). TurboFFT~\cite{wu2025turbofft} beats \cufft by 40--200\,\% at $2^{14}$ points in single and
 double precision on A100 CUDA cores, which also suggests that \cufft leaves room in this range
 whatever the arithmetic unit.

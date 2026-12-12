@@ -527,7 +527,11 @@ __device__ __forceinline__ uint32_t stage2_offset(int g, int warp, int lane, int
     const auto row = fragment_row<LAYOUT2>(g, warp, lane, j, h);
     const auto c = (cb << 3) | ((lane & 3) << 1) | e;
     const auto k = (row >> 8) | ((((row >> 4) & 15) | ((row & 15) << 4) | (c << 8)) << 2);
+#if defined(HFFT_STAGE2_NATURAL) && HFFT_STAGE2_NATURAL
+    return load_offset(uint32_t(k)); // ablation build of fft16k: natural order in the slot
+#else
     return store_offset(uint32_t(k));
+#endif
 }
 
 /// Stage 2: layout 2 -> the slot in the store order, no twiddle

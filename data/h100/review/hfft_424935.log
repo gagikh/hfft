@@ -1,0 +1,107 @@
+node: gpu05
+NVIDIA H100 80GB HBM3, 580.105.08, 81559 MiB
+--- ./test_unit_tests_v6 fft16kPhases
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+cycles per unit (SM clock, 3832 units; median, mean, share of the mean unit):
+  wait for the load          118    161.1   1.53 %
+  radix 4                   2843     2835     27 %
+  radix 4: sync              150    196.8   1.87 %
+  stage 0: wgmma            1105     1109   10.6 %
+  stage 0: sync                7        7 0.0667 %
+  stage 0: write            1265     1251   11.9 %
+  stage 0: sync               90    110.3   1.05 %
+  stage 1: wgmma             859    861.9   8.21 %
+  stage 1: sync                7        7 0.0667 %
+  stage 1: write            1980     1971   18.8 %
+  stage 1: sync               94    96.64  0.921 %
+  stage 2: wgmma             866    869.7   8.29 %
+  stage 2: sync               20       20  0.191 %
+  stage 2: write             593      633   6.03 %
+  stage 2: sync               92    75.18  0.716 %
+  store, next signal         292    292.4   2.79 %
+  unit                  1.044e+04 1.05e+04
+PASS   : UnitTests::fft16kPhases()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 424ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_front1 fft16kPhases
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+cycles per unit (SM clock, 3832 units; median, mean, share of the mean unit):
+  wait for the load          117    369.2   3.55 %
+  radix 4                   1941     1930   18.5 %
+  radix 4: sync              175      677   6.51 %
+  stage 0: wgmma            1118     1121   10.8 %
+  stage 0: sync                7        7 0.0673 %
+  stage 0: write            1157     1194   11.5 %
+  stage 0: sync              172      148   1.42 %
+  stage 1: wgmma             870    865.8   8.32 %
+  stage 1: sync                7        7 0.0673 %
+  stage 1: write            2008     2004   19.3 %
+  stage 1: sync               96    97.58  0.938 %
+  stage 2: wgmma             861      868   8.34 %
+  stage 2: sync               20    20.07  0.193 %
+  stage 2: write             755    763.2   7.33 %
+  stage 2: sync               49    51.78  0.498 %
+  store, next signal         304    283.6   2.72 %
+  unit                      99981.041e+04
+PASS   : UnitTests::fft16kPhases()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 496ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_front2 fft16kPhases
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13000
+PASS   : UnitTests::initTestCase()
+cycles per unit (SM clock, 3832 units; median, mean, share of the mean unit):
+  wait for the load          117    340.5   3.28 %
+  radix 4                   1384     1374   13.3 %
+  radix 4: sync              929     1251   12.1 %
+  stage 0: wgmma            1108     1108   10.7 %
+  stage 0: sync                7        7 0.0675 %
+  stage 0: write            1157     1195   11.5 %
+  stage 0: sync              172    145.8   1.41 %
+  stage 1: wgmma             870      865   8.34 %
+  stage 1: sync                7        7 0.0675 %
+  stage 1: write            2007     2003   19.3 %
+  stage 1: sync               94    96.44   0.93 %
+  stage 2: wgmma             861    867.2   8.36 %
+  stage 2: sync               20    20.09  0.194 %
+  stage 2: write             755    763.3   7.36 %
+  stage 2: sync               49    51.69  0.498 %
+  store, next signal         285    275.8   2.66 %
+  unit                  1.007e+041.037e+04
+PASS   : UnitTests::fft16kPhases()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 730ms
+********* Finished testing of UnitTests *********
+--- exit code 0

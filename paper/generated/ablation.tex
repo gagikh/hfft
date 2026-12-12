@@ -1,0 +1,17 @@
+% written by paper/tools/review_tables.py (fftAblation, job 443318). Do not edit.
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+build & GB/s & change & \cufft & error \\
+\midrule
+the kernel & 2628 & -- & 1374 & 4.6 \\
+one slot (no overlap) & 1877 & $-29$\,\% & 1375 & 4.6 \\
+slot released after stage 2 & 1909 & $-27$\,\% & 1375 & 4.6 \\
+one thread block per signal & 1832 & $-30$\,\% & 1376 & 4.6 \\
+no \texttt{setmaxnreg} & 1638 & $-38$\,\% & 1375 & 4.6 \\
+natural order, 3-dim.\ store & 2340 & $-11$\,\% & 1375 & 4.6 \\
+twiddles by \texttt{\_\_sincosf} & 2496 & $-5$\,\% & 1373 & 4.6 \\
+front: no twiddles$^*$ & 2605 & $-1$\,\% & 1374 & wrong \\
+front: no arithmetic$^*$ & 2590 & $-1$\,\% & 1374 & wrong \\
+\bottomrule
+\end{tabular}

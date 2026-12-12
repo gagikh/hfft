@@ -1,0 +1,18 @@
+% written by paper/tools/review_tables.py (cufftdxCompare, job 443317). Do not edit.
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{rrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{GB/s (median)} & \multicolumn{3}{c}{error ($\times10^{-4}$)} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+$N$ & Dx & \cufft & ours & Dx & \cufft & ours \\
+\midrule
+256 & 2907 & 2930 & -- & 18.5 & 9.0 & -- \\
+512 & 2907 & 2928 & -- & 12.7 & 9.9 & -- \\
+1K & 2909 & 2925 & -- & 20.4 & 10.4 & -- \\
+2K & 2906 & 2828 & -- & 21.8 & 11.1 & -- \\
+4K & 2842 & 2903 & -- & 23.4 & 15.4 & -- \\
+8K & 2095 & 2627 & -- & 42.8 & 16.0 & -- \\
+16K & 2062 & 1370 & 2633 & 43.0 & 16.6 & 4.6 \\
+32K & 852 & 1220 & 1750 & 41.0 & 17.1 & 4.6 \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,98 @@
+node: gpu04
+NVIDIA H100 80GB HBM3, 590.48.01, 81559 MiB
+--- ./test_unit_tests_nomaxnreg fftCompare
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13010
+PASS   : UnitTests::initTestCase()
+row,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+row,16384,4096,0,cufft,0.3909,1373.4,1980.0,1978.6
+row,16384,4096,0,ours,0.3230,1662.0,1980.0,2100.0
+row,16384,4096,1,cufft,0.3906,1374.5,1980.0,1979.9
+row,16384,4096,1,ours,0.3226,1664.4,1980.0,2100.0
+row,16384,4096,2,cufft,0.3900,1376.6,1995.0,1995.0
+row,16384,4096,2,ours,0.3229,1662.4,1995.0,2100.0
+row,16384,4096,3,cufft,0.3919,1370.0,1980.0,1979.3
+row,16384,4096,3,ours,0.3225,1664.5,1980.0,2100.0
+row,16384,4096,4,cufft,0.3904,1375.0,1980.0,1980.0
+row,16384,4096,4,ours,0.3225,1664.8,1980.0,2100.0
+row,32768,2048,0,cufft,0.4390,1222.9,1980.0,1980.0
+row,32768,2048,0,ours,0.4192,1280.8,1979.2,2100.0
+row,32768,2048,1,cufft,0.4386,1224.1,1979.3,1995.0
+row,32768,2048,1,ours,0.4192,1280.7,1995.0,2100.0
+row,32768,2048,2,cufft,0.4392,1222.5,1980.0,1980.0
+row,32768,2048,2,ours,0.4159,1291.0,1980.0,2100.0
+row,32768,2048,3,cufft,0.4390,1223.1,1980.0,1980.0
+row,32768,2048,3,ours,0.4170,1287.5,1980.0,2100.0
+row,32768,2048,4,cufft,0.4386,1224.0,1995.0,1995.0
+row,32768,2048,4,ours,0.4167,1288.4,1995.0,2100.0
+row,65536,1024,0,cufft,0.5399,994.4,1980.0,1980.0
+row,65536,1024,0,ours,0.5722,938.2,1980.0,2100.0
+row,65536,1024,1,cufft,0.5392,995.6,1980.0,1978.3
+row,65536,1024,1,ours,0.5702,941.5,1980.0,2100.0
+row,65536,1024,2,cufft,0.5408,992.7,1980.0,1980.0
+row,65536,1024,2,ours,0.5678,945.6,1980.0,2100.0
+row,65536,1024,3,cufft,0.5397,994.8,1980.0,1980.0
+row,65536,1024,3,ours,0.5692,943.2,1980.0,2100.0
+row,65536,1024,4,cufft,0.5400,994.2,1995.0,1994.9
+row,65536,1024,4,ours,0.5688,943.9,1994.9,2100.0
+PASS   : UnitTests::fftCompare()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 100062ms
+********* Finished testing of UnitTests *********
+--- exit code 0
+--- ./test_unit_tests_v5 fftCompare
+********* Start testing of UnitTests *********
+Config: Using QtTest library 5.15.15, Qt 5.15.15 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 13.4.0), ubuntu 24.04
+=== hfft build configuration (CMake options) ===
+  build                         Release, asserts off, sm_90a-real
+  USE_NVTX                      OFF
+================================================
+Total CUDA devices: 1, using device 0: NVIDIA H100 80GB HBM3 (9.0)
+SMs: 132, L2: 50 MB, shared memory per SM: 228 KB, per block (opt-in): 227 KB
+Clock: 1980 MHz, memory clock: 2619 MHz, bus width: 5120 bit, peak DRAM: 3352 GB/s
+CUDA runtime 13010, driver 13010
+PASS   : UnitTests::initTestCase()
+row,N,batch,round,impl,ms,gbps,mhz_cool,mhz_hot
+row,16384,4096,0,cufft,0.3902,1375.9,1980.0,1980.0
+row,16384,4096,0,ours,0.2058,2608.2,1980.0,1965.0
+row,16384,4096,1,cufft,0.3912,1372.4,1980.0,1980.0
+row,16384,4096,1,ours,0.2061,2604.8,1980.0,1964.8
+row,16384,4096,2,cufft,0.3914,1371.6,1979.3,1979.3
+row,16384,4096,2,ours,0.2061,2605.2,1979.3,1962.8
+row,16384,4096,3,cufft,0.3903,1375.6,1979.4,1980.0
+row,16384,4096,3,ours,0.2058,2608.6,1980.0,1964.8
+row,16384,4096,4,cufft,0.3912,1372.4,1980.0,1980.0
+row,16384,4096,4,ours,0.2049,2620.6,1980.0,1980.0
+row,32768,2048,0,cufft,0.4398,1220.6,1980.0,1980.0
+row,32768,2048,0,ours,0.3167,1695.1,1980.0,1980.0
+row,32768,2048,1,cufft,0.4387,1223.9,1980.0,1980.0
+row,32768,2048,1,ours,0.3046,1762.6,1980.0,2100.0
+row,32768,2048,2,cufft,0.4387,1223.7,1980.0,1973.1
+row,32768,2048,2,ours,0.3037,1767.6,1979.4,2100.0
+row,32768,2048,3,cufft,0.4392,1222.4,1980.0,1980.0
+row,32768,2048,3,ours,0.3189,1683.4,1980.0,1965.0
+row,32768,2048,4,cufft,0.4396,1221.3,1980.0,1980.0
+row,32768,2048,4,ours,0.3161,1698.6,1980.0,1980.0
+row,65536,1024,0,cufft,0.5401,994.0,1980.0,1995.0
+row,65536,1024,0,ours,0.4646,1155.6,1980.0,2100.0
+row,65536,1024,1,cufft,0.5402,993.9,1980.0,1995.0
+row,65536,1024,1,ours,0.4627,1160.3,1980.0,2100.0
+row,65536,1024,2,cufft,0.5402,993.9,1980.0,1980.0
+row,65536,1024,2,ours,0.4625,1160.8,1980.0,2100.0
+row,65536,1024,3,cufft,0.5403,993.7,1994.9,1994.8
+row,65536,1024,3,ours,0.4638,1157.6,1980.0,2100.0
+row,65536,1024,4,cufft,0.5409,992.5,1980.0,1995.0
+row,65536,1024,4,ours,0.4631,1159.2,1980.0,2100.0
+PASS   : UnitTests::fftCompare()
+PASS   : UnitTests::cleanupTestCase()
+Totals: 3 passed, 0 failed, 0 skipped, 0 blacklisted, 99919ms
+********* Finished testing of UnitTests *********
+--- exit code 0

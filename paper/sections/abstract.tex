@@ -7,8 +7,9 @@ the f32 accumulators. The kernels are persistent and warp specialized, with TMA 
 exchange half of the data through distributed shared memory, and 65536 points use two passes.
 Measured over 35 alternating rounds in seven jobs on four nodes, the kernels reach 2640, 1740 and
 1150\,GB/s, $1.92\times$, $1.42\times$ and $1.16\times$ \cufft's half-precision transforms and
-1.2--$1.8\times$ VkFFT's, with a relative $L_2$ error of $4.6$--$5.1\times10^{-4}$: $3.6\times$ below
+1.2--$1.8\times$ VkFFT's, and $1.28\times$ and $2.05\times$ \cufft's device API (\cufftdx) at 16384 and 32768 points, with a relative $L_2$ error of $4.6$--$5.1\times10^{-4}$: $3.6\times$ below
 \cufft's, but above VkFFT's, which keeps its intermediates in single precision. Measured negative results (multicast,
 all-to-all cluster exchanges, overlapped transfers) show that on the H100 the limit for the larger
-sizes is how fast data enter an SM, not DRAM or L2 bandwidth.
+sizes is how fast data reach the SMs from L2 or from a peer SM, not DRAM bandwidth or arithmetic. The code, the models and the
+measurements are open source.
 \end{abstract}

@@ -8,15 +8,16 @@ of that copy, so at 16384 points it is close to memory bound; at the batch of Ta
 it reaches 88\,\% of the copy, the rest being a fixed cost per call (about 20\,\textmu s) and the
 time the stamps do not see (Section~\ref{sec:kernels}). Cheaper stages (e.g.\ two radix-64 stages
 instead of three radix-16 ones) would help small batches more than large ones. At
-32768 and 65536 points the limit is how data reach an SM: 19\Bpc from a peer in the cluster, about
-35\Bpc from L2. Both kernels move more bytes into each SM than the signal has --- the 32768-point
+32768 and 65536 points the limit is how data reach the SMs: 19\Bpc from a peer in the cluster, and
+about 30--35\Bpc per SM from L2 when all SMs load at once (an SM alone takes in about 100). Both kernels move more bytes into each SM than the signal has --- the 32768-point
 kernel 64\,KB through the cluster network per signal and thread block, the 65536-point pass 1 four
 times its share from L2.
 
 \paragraph{Limitations.}
 \begin{itemize}
-\item \emph{Sizes.} We cover 16384, 32768 and 65536 points. Below 16384 \cufft is already within
-  10--19\,\% of the DRAM peak; above 65536 the same two-pass scheme applies with the 32768- or
+\item \emph{Sizes.} We cover 16384, 32768 and 65536 points. Up to 4096 points \cufft and \cufftdx
+  already run at 95--98\,\% of a device-to-device copy, and at 8192 \cufft at 88\,\%
+  (Table~\ref{tab:cufftdx}), so a kernel of ours would gain little there; above 65536 the same two-pass scheme applies with the 32768- or
   65536-point kernels as pass 1, untested.
 \item \emph{Transforms.} Forward, complex to complex, contiguous signals; no inverse (it is a
   conjugation of input and output away, not implemented), no real transforms, no strides,
@@ -24,7 +25,8 @@ times its share from L2.
 \item \emph{Hardware.} One GPU model, the H100 SXM; the kernels use \texttt{sm\_90a} features and
   do not run on other architectures, and we did not measure other Hopper parts (H100 PCIe, H200).
 \item \emph{Batch.} The kernels are persistent and assume a batch that fills the GPU; a single
-  signal uses one SM (16384 points) or one thread block cluster.
+  signal uses one SM (16384 points), one thread block cluster or four SMs. Below about half the GPU
+  (33 signals at 16384 and 32768 points, 8 at 65536) \cufft is faster (Section~\ref{sec:results}).
 \item \emph{Precision.} Inputs and outputs are half; the intermediate results between the stages
   are stored in half (rounded once per stage).
 \end{itemize}
@@ -35,3 +37,15 @@ uses --- which TMA cannot gather at 4\,B granularity --- or a split of the signa
 contiguous, e.g.\ decimation in frequency, which moves the interleaving to the output and its
 partial-sector cost to the stores. The 32768-point kernel would gain from a cheaper exchange than
 the cluster network offers today.
+
+\paragraph{Other architectures.}
+\wgmma exists only on \texttt{sm\_90a}. On data-centre Blackwell (\texttt{sm\_100}) its place is
+taken by \texttt{tcgen05.mma}, which one thread issues, which reads its operands from shared memory
+through descriptors as \wgmma does, and which keeps the accumulators in a separate tensor memory
+instead of registers~\cite{nvidia2026cutlassbw}. The parts of our design that do not depend on the
+instruction carry over: the radix-16 stages as GEMMs with the real DFT matrix, the GF(2)-linear
+addresses, the layout plan checked for bank conflicts, the TMA staging and the warp
+specialization. What changes is where the twiddles are applied: on Hopper they multiply the
+accumulators in registers; with the accumulators in tensor memory they would first have to be read
+back (\texttt{tcgen05.ld}), a step added to every stage. Whether the limit on loads from L2 of
+Section~\ref{sec:negative} holds there we cannot say without measuring it.

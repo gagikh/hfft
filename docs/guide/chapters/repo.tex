@@ -40,7 +40,8 @@ path & contents \\
 \end{longtable}
 
 \section{Dependencies}
-The library needs only the CUDA runtime (CUDA 12.8 or later; the kernels need \code{sm\_90a}) and
+The library needs only the CUDA runtime (built and tested with CUDA 13.1, older toolkits untested;
+the kernels need \code{sm\_90a}) and
 CMake; errors are \code{HFFT::error\_t}, a \code{std::runtime\_error}. The example adds cuFFT, the
 tests add cuFFT, NVML and Qt\,5 (\code{QtTest}), and the optional VkFFT comparison adds VkFFT
 (fetched at a fixed commit), the CUDA driver API and NVRTC. The cluster nodes have no build tools of their own; the binaries are built on sevan

@@ -22,6 +22,7 @@ authors:
     given-names: Erik
     email: erik.saroyan@edu.ysu.am
     affiliation: Yerevan State University
+    orcid: "https://orcid.org/0009-0009-7028-9595"
 doi: "10.5281/zenodo.24750455"
 repository-code: "https://github.com/gagikh/hfft"
 license: MIT
